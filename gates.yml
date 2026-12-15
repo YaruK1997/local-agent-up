@@ -1,0 +1,40 @@
+# 階段 3B 與階段 4 確定性閘門門檻設定檔 (由 W2_ARCHITECT 維護，W3_CODER 嚴禁修改)
+stage3b:
+  coverage:
+    line_min: 80
+    core_min: 90
+    core_modules: [src/social/, src/scheduler/, src/browser/guards.py]
+  ec_mapping_min: 100
+  r3:
+    runs: 2
+    env: clone
+  review:
+    command: ""
+    block_on: [Critical, Important]
+  loop_limits:
+    escalate_after: 3
+    stop_same_defect: 6
+    stop_total_loops: 10
+    stop_spec_defects: 2
+
+stage4:
+  block_severity: [Critical, High, Medium]
+  allowlist: .security-allowlist.yml
+  stop_same_vuln: 3
+
+full_auto:
+  enabled: true
+  require_goal_command: true
+  auto_stage_on_summary: true
+  defer_commit: true
+  defer_push: true
+  max_rollbacks_per_checkpoint: 2
+  max_total_rollbacks: 4
+  # 以下為 router.py（dispatch + prepare-review + W3_MERGE_FIXER）累計派發 Payload 估算上限
+  # 對應 stage_state.json["full_auto_usage"]["estimated_dispatch_input_tokens"]；不含子代理內部多輪 Tool Call 滾動消耗
+  max_total_input_tokens: 200000
+  max_worker_dispatches: 40
+  stage2_auto_review_max_retries: 3
+  allow_auto_security_allowlist: false
+  allow_main_merge: false
+  allow_remote_push: false

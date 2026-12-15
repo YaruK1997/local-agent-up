@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "social_browser": {
+      "command": "${HOME}/.local-agent-up/venv/bin/python",
+      "args": ["-m", "src.mcp_social_server"],
+      "env": {
+        "LOCAL_AGENT_CONFIG": "${HOME}/.local-agent-up/config.yaml"
+      }
+    }
+  }
+}

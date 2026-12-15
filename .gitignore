@@ -1,0 +1,65 @@
+# --- Python / uv / Packaging / Tests ---
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# --- Local LLM Weights & Model Caches ---
+*.gguf
+*.safetensors
+*.litertlm
+models/
+.cache/
+
+# --- Browser Profiles, Cookies & Session State ---
+chrome-profile/
+*chrome-profile*/
+user-data-dir/
+storage_state*.json
+*.cookies
+
+# --- Runtime Artifacts, Logs & Screenshots ---
+.runtime/
+screenshots/
+*.log
+*.pid
+
+# --- Media Inbox (keep folder, ignore user media) ---
+media_inbox/*
+!media_inbox/.gitkeep
+
+# --- Secrets & Machine-Specific Configs ---
+.env
+.env.*
+!.env.example
+.agy/
+config/*.local.yaml
+.agents/mcp_config.json
+
+# --- Nested External Reference Repo ---
+Workflow-for-Agent/
+
+# --- Multi-Agent Full-Auto Workflow Scratch & Worktrees ---
+.scratch/
+.worktrees/
+
+# --- macOS & Editors ---
+.DS_Store
+._*
+.Spotlight-V100
+.Trashes
+.vscode/
+.idea/
+*.swp
+*~

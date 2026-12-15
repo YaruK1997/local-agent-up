@@ -1,0 +1,139 @@
+"""Shared configuration loader for local-agent-up."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import BaseModel, Field
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config" / "settings.yaml"
+GLOBAL_HOME = Path.home() / ".local-agent-up"
+GLOBAL_CONFIG_PATH = GLOBAL_HOME / "config.yaml"
+
+
+class LlamaConfig(BaseModel):
+    host: str = "127.0.0.1"
+    port: int = 8080
+    hf_repo: str = "ggml-org/gemma-4-E4B-it-GGUF:Q8_0"
+    model_alias: str = "gemma-4-e4b-it"
+    ctx_size: int = 16384
+    n_gpu_layers: int = 99
+    batch_size: int = 2048
+    ubatch_size: int = 2048
+    image_max_tokens: int = 1120
+    temperature: float = 0.2
+    enable_jinja: bool = True
+    enable_vision: bool = True
+
+    @property
+    def base_url(self) -> str:
+        return f"http://{self.host}:{self.port}/v1"
+
+
+class BridgeConfig(BaseModel):
+    host: str = "127.0.0.1"
+    port: int = 8090
+    slim_system_prompt: bool = True
+    max_system_chars: int = 3200
+    max_tools: int = 12
+    priority_tool_prefixes: list[str] = Field(
+        default_factory=lambda: [
+            "browser_",
+            "social_",
+            "mcp_social_browser_",
+            "mcp_",
+            "call_mcp_tool",
+            "read_file",
+            "view_file",
+            "list_dir",
+            "list_directory",
+            "write_file",
+            "run_command",
+        ]
+    )
+
+
+class ViewportConfig(BaseModel):
+    width: int = 1280
+    height: int = 900
+
+
+class BrowserConfig(BaseModel):
+    mode: str = "dedicated_profile"
+    cdp_host: str = "127.0.0.1"
+    cdp_port: int = 9222
+    profile_dir: str = "~/.local-agent-up/chrome-profile"
+    chrome_executable: str = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    headless: bool = False
+    viewport: ViewportConfig = Field(default_factory=ViewportConfig)
+    allowed_domains: list[str] = Field(
+        default_factory=lambda: [
+            "instagram.com",
+            "www.instagram.com",
+            "threads.net",
+            "www.threads.net",
+            "threads.com",
+            "www.threads.com",
+            "localhost",
+            "127.0.0.1",
+        ]
+    )
+
+    @property
+    def cdp_url(self) -> str:
+        return f"http://{self.cdp_host}:{self.cdp_port}"
+
+    @property
+    def resolved_profile_dir(self) -> Path:
+        return Path(self.profile_dir).expanduser().resolve()
+
+
+class SocialConfig(BaseModel):
+    default_platform: str = "instagram"
+    media_inbox_dir: str = "./media_inbox"
+    allowed_media_extensions: list[str] = Field(
+        default_factory=lambda: [".jpg", ".jpeg", ".png", ".webp", ".heic", ".mp4", ".mov"]
+    )
+    max_media_size_mb: int = 100
+    publish_approval_required: bool = True
+    action_delay_min_sec: float = 0.6
+    action_delay_max_sec: float = 1.5
+    screenshots_dir: str = "~/.local-agent-up/runtime/screenshots"
+
+    def resolved_media_inbox(self, root: Path = PROJECT_ROOT) -> Path:
+        p = Path(self.media_inbox_dir).expanduser()
+        return p.resolve() if p.is_absolute() else (root / p).resolve()
+
+    def resolved_screenshots_dir(self, root: Path = PROJECT_ROOT) -> Path:
+        p = Path(self.screenshots_dir).expanduser()
+        return p.resolve() if p.is_absolute() else (root / p).resolve()
+
+
+class AppConfig(BaseModel):
+    llama: LlamaConfig = Field(default_factory=LlamaConfig)
+    bridge: BridgeConfig = Field(default_factory=BridgeConfig)
+    browser: BrowserConfig = Field(default_factory=BrowserConfig)
+    social: SocialConfig = Field(default_factory=SocialConfig)
+
+
+def load_config(path: Path | str | None = None) -> AppConfig:
+    candidates: list[Path] = []
+    if path:
+        candidates.append(Path(path).expanduser())
+    else:
+        env_cfg = os.environ.get("LOCAL_AGENT_CONFIG")
+        if env_cfg:
+            candidates.append(Path(env_cfg).expanduser())
+        candidates.append(GLOBAL_CONFIG_PATH)
+        candidates.append(DEFAULT_CONFIG_PATH)
+
+    for cfg_path in candidates:
+        if cfg_path.exists():
+            raw: dict[str, Any] = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
+            return AppConfig.model_validate(raw)
+
+    return AppConfig()

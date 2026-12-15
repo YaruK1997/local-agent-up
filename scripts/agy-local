@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+GLOBAL_BIN="${HOME}/.local/bin/agy-local"
+if [[ ! -x "$GLOBAL_BIN" ]]; then
+  echo "Global local-model launcher not found at $GLOBAL_BIN." >&2
+  echo "Run ./scripts/install_global.sh first to install the global runtime under ~/.local-agent-up." >&2
+  exit 1
+fi
+
+exec "$GLOBAL_BIN" "$@"

@@ -1,0 +1,79 @@
+# Local Agent Up Configuration
+# Designed for Apple M3 (24GB Unified Memory) + llama.cpp + Gemma 4 E4B + agy cli
+
+llama:
+  host: "127.0.0.1"
+  port: 8080
+  hf_repo: "ggml-org/gemma-4-E4B-it-GGUF:Q8_0"  # Available in ggml-org repo: Q4_0 (~4.5GB) | Q8_0 (~7.5GB) | BF16
+  model_alias: "gemma-4-e4b-it"
+  ctx_size: 32768
+  n_gpu_layers: 99
+  batch_size: 2048
+  ubatch_size: 2048
+  image_max_tokens: 1120
+  temperature: 0.2
+  enable_jinja: true
+  enable_vision: true
+
+bridge:
+  host: "127.0.0.1"
+  port: 8090
+  # Compact verbose cloud system prompts & trim excess tools for 4B model reliability
+  slim_system_prompt: true
+  max_system_chars: 3200
+  max_tools: 12
+  # Tools prioritized when trimming for 4B models (prefix match or exact match)
+  priority_tool_prefixes:
+    - "browser_"
+    - "social_"
+    - "mcp_social_browser_"
+    - "mcp_"
+    - "call_mcp_tool"
+    - "read_file"
+    - "view_file"
+    - "list_dir"
+    - "list_directory"
+    - "write_file"
+    - "run_command"
+
+browser:
+  # Default: isolated persistent Chrome profile so personal Chrome tabs stay untouched
+  mode: "dedicated_profile"   # "dedicated_profile" | "auto_connect"
+  cdp_host: "127.0.0.1"
+  cdp_port: 9222
+  profile_dir: "~/.local-agent-up/chrome-profile"
+  chrome_executable: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+  headless: false
+  viewport:
+    width: 1280
+    height: 900
+  # Domain allowlist for browser_open
+  allowed_domains:
+    - "instagram.com"
+    - "www.instagram.com"
+    - "threads.net"
+    - "www.threads.net"
+    - "threads.com"
+    - "www.threads.com"
+    - "localhost"
+    - "127.0.0.1"
+
+social:
+  default_platform: "instagram"
+  # Allowed directories from which media files may be uploaded
+  media_inbox_dir: "./media_inbox"
+  allowed_media_extensions:
+    - ".jpg"
+    - ".jpeg"
+    - ".png"
+    - ".webp"
+    - ".heic"
+    - ".mp4"
+    - ".mov"
+  max_media_size_mb: 100
+  # Require human approval token before clicking the final Share/Publish button
+  publish_approval_required: true
+  # Human-like jitter delay (seconds) between UI actions to reduce rate-limit risk
+  action_delay_min_sec: 0.6
+  action_delay_max_sec: 1.5
+  screenshots_dir: "./.runtime/screenshots"
