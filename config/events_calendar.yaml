@@ -1,0 +1,55 @@
+schema_version: "1.0"
+timezone: "Asia/Taipei"
+
+events:
+  FF46:
+    name: "Fancy Frontier 46"
+    series: "FF"
+    dates:
+      Day1: "2026-02-06"
+      Day2: "2026-02-07"
+      Day3: "2026-02-08"
+
+  FF47:
+    name: "Fancy Frontier 47"
+    series: "FF"
+    dates:
+      Day1: "2026-08-21"
+      Day2: "2026-08-22"
+      Day3: "2026-08-23"
+
+  FF48:
+    name: "Fancy Frontier 48"
+    series: "FF"
+    dates:
+      Day1: "2027-02-05"
+      Day2: "2027-02-06"
+      Day3: "2027-02-07"
+
+  CWT68:
+    name: "Comic World Taiwan 68"
+    series: "CWT"
+    dates:
+      Day1: "2024-12-14"
+      Day2: "2024-12-15"
+
+  CWT69:
+    name: "Comic World Taiwan 69"
+    series: "CWT"
+    dates:
+      Day1: "2025-02-08"
+      Day2: "2025-02-09"
+
+  PF41:
+    name: "Petit Fancy 41"
+    series: "PF"
+    dates:
+      Day1: "2024-11-02"
+      Day2: "2024-11-03"
+
+  PF42:
+    name: "Petit Fancy 42"
+    series: "PF"
+    dates:
+      Day1: "2025-11-01"
+      Day2: "2025-11-02"
