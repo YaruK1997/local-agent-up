@@ -343,10 +343,14 @@ class Stage4SecurityScanner:
         # 檢查排程佇列檔案最小權限 (必須為 0600)
         queue_candidates = [Path.home() / ".local-agent-up" / "runtime" / "schedule_queue.json"]
         try:
+            if str(self.root) not in sys.path:
+                sys.path.insert(0, str(self.root))
             from src.config import load_config
-            cfg_queue = load_config().scheduler.resolved_queue_file(self.root)
-            if cfg_queue not in queue_candidates:
-                queue_candidates.append(cfg_queue)
+            for cfg_candidate in (None, self.root / "config" / "settings.yaml"):
+                if cfg_candidate is None or cfg_candidate.is_file():
+                    cfg_queue = load_config(cfg_candidate).scheduler.resolved_queue_file(self.root)
+                    if cfg_queue not in queue_candidates:
+                        queue_candidates.append(cfg_queue)
         except Exception:
             pass
 

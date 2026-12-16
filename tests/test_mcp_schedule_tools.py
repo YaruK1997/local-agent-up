@@ -151,6 +151,20 @@ async def test_t_r1_ac_06_and_ac_07_backward_compatible_immediate_and_ig_native(
     assert imm_pub["status"] == "published"
     assert stub.published_tokens == ["pub_stub_123"]
 
+    future_at = (datetime.now(ZoneInfo("Asia/Taipei")) + timedelta(hours=3)).isoformat()
+    native_stage = json.loads(
+        await srv.social_stage_post(
+            media_paths=[img_path.name],
+            caption="Native schedule post",
+            schedule_at=future_at,
+            schedule_mode="ig_native",
+        )
+    )
+    assert native_stage["status"] == "staged_pending_confirmation"
+    assert len(stub.staged_calls) == 2
+    assert stub.staged_calls[1]["schedule_mode"] == "ig_native"
+    assert stub.staged_calls[1]["schedule_at"] == future_at
+
     session_res = json.loads(await srv.social_read(target="session"))
     assert session_res["status"] == "authenticated"
     feed_res = json.loads(await srv.social_read(target="feed", limit=2))

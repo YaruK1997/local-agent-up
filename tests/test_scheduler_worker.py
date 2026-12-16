@@ -218,8 +218,8 @@ async def test_t_r2_ec_13_worker_pauses_on_login_or_2fa_never_bypasses(
 
 
 @pytest.mark.asyncio
-async def test_worker_run_forever_and_status_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify run_forever PID lifecycle, get_worker_status, and --once / --status CLI flags."""
+async def test_worker_run_forever_and_status_cli(tmp_path: Path) -> None:
+    """Verify run_forever PID lifecycle, get_worker_status, publish_error retry, and auth pauses."""
     cfg, media = _setup_cfg_and_media(tmp_path)
     store = ScheduleStore(cfg.scheduler.resolved_queue_file())
     store.ensure_initialized()
@@ -261,6 +261,15 @@ async def test_worker_run_forever_and_status_cli(tmp_path: Path, monkeypatch: py
     adapter.stage_payload = {"status": "staged_pending_confirmation"}
     res_notok = await ScheduleWorker(cfg, store, adapter, now_fn=lambda: now).process_due_jobs_once()
     assert res_notok[0]["status"] == JobStatus.FAILED.value
+
+    # Test publish_error retry path
+    j_pub_err = store.create_pending_job([str(media)], "pub err", (now - timedelta(seconds=5)).isoformat(), max_retries=1)
+    store.approve_by_token(j_pub_err.confirm_token or "")
+    adapter.stage_payload = {"status": "staged_pending_confirmation", "confirm_token": "pub_ok"}
+    adapter.publish_error = RuntimeError("publish network error")
+    res_pub_err = await ScheduleWorker(cfg, store, adapter, now_fn=lambda: now, sleep_fn=fake_sleep).process_due_jobs_once()
+    assert res_pub_err[0]["status"] == JobStatus.SCHEDULED.value
+    assert res_pub_err[0]["retry_count"] == 1
 
 
 def test_worker_cli_status_and_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

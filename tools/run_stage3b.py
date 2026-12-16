@@ -201,7 +201,7 @@ class Stage3BRunner:
     def _parse_pytest_outcomes(output: str) -> dict[str, str]:
         """從 `pytest -v` 輸出解析每個測試案例之結果 (`ok` / `FAIL` / `ERROR`)。"""
         outcomes: dict[str, str] = {}
-        pattern = re.compile(r"^([^\s]+::[^\s]+)\s+(PASSED|FAILED|ERROR)\b", re.MULTILINE)
+        pattern = re.compile(r"^(.+?::.+?)\s+(PASSED|FAILED|ERROR)\b", re.MULTILINE)
         status_map = {"PASSED": "ok", "FAILED": "FAIL", "ERROR": "ERROR"}
         for match in pattern.finditer(output):
             node_id, raw_status = match.group(1), match.group(2)
@@ -719,7 +719,16 @@ def _run_pytest_with_sys_monitoring_coverage(root: Path) -> int:
     mon.register_callback(tool_id, mon.events.LINE, _on_line)
     mon.set_events(tool_id, mon.events.PY_START)
     try:
-        rc = int(pytest.main(["tests", "-v", "--color=no", "--ignore=tests/test_tool_calling_e4b.py"]))
+        rc = int(
+            pytest.main(
+                [
+                    str(root_resolved / "tests"),
+                    "-v",
+                    "--color=no",
+                    f"--ignore={root_resolved / 'tests' / 'test_tool_calling_e4b.py'}",
+                ]
+            )
+        )
     finally:
         mon.set_events(tool_id, 0)
         mon.free_tool_id(tool_id)

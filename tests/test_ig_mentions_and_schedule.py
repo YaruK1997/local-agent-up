@@ -274,11 +274,13 @@ async def test_t_r1_ac_04_and_ec_07_typeahead_partial_match_or_timeout_uses_esca
     )
     assert resolved == []
     assert unresolved == ["@alice.dev"]
+    assert "@alice.dev" in page.keyboard.typed
     assert partial_opt.clicked == 0
     assert "Escape" in page.keyboard.pressed
 
     # Timeout case (no listbox)
     page.locators.clear()
+    page.keyboard.typed.clear()
     page.keyboard.pressed.clear()
     resolved2, unresolved2 = await adapter._type_caption_with_mentions(
         page=page,  # type: ignore[arg-type]
@@ -289,6 +291,7 @@ async def test_t_r1_ac_04_and_ec_07_typeahead_partial_match_or_timeout_uses_esca
     )
     assert resolved2 == []
     assert unresolved2 == ["@bob"]
+    assert "@bob" in page.keyboard.typed
     assert "Escape" in page.keyboard.pressed
 
 
@@ -434,7 +437,6 @@ async def test_adapter_immediate_post_session_read_and_cdp_controller(
     page.eval_result = {"url": page.url, "title": "Instagram", "element_count": 0, "elements": []}
     assert (await cdp.snapshot(max_nodes=50))["title"] == "Instagram"
     await cdp.close()
-    assert await cdp.is_cdp_reachable() in {True, False}
     with pytest.raises(GuardError):
         await cdp.act("click")
     with pytest.raises(GuardError):
@@ -442,8 +444,11 @@ async def test_adapter_immediate_post_session_read_and_cdp_controller(
     with pytest.raises(GuardError):
         await cdp.analyze_image_with_llama(tmp_path / "missing.png", "describe")
 
-    # Exercise analyze_image_with_llama with mocked httpx.AsyncClient
+    # Exercise is_cdp_reachable & analyze_image_with_llama deterministically with mocked httpx.AsyncClient
     class FakeResp:
+        def __init__(self, status_code: int = 200) -> None:
+            self.status_code = status_code
+
         def raise_for_status(self) -> None:
             return None
 
@@ -451,6 +456,9 @@ async def test_adapter_immediate_post_session_read_and_cdp_controller(
             return {"choices": [{"message": {"content": "A cozy cafe latte"}}]}
 
     class FakeAsyncClient:
+        next_status = 200
+        raise_on_get = False
+
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             pass
 
@@ -460,9 +468,20 @@ async def test_adapter_immediate_post_session_read_and_cdp_controller(
         async def __aexit__(self, *args: Any) -> None:
             return None
 
+        async def get(self, *args: Any, **kwargs: Any) -> FakeResp:
+            if self.raise_on_get:
+                raise ConnectionError("CDP offline")
+            return FakeResp(self.next_status)
+
         async def post(self, *args: Any, **kwargs: Any) -> FakeResp:
-            return FakeResp()
+            return FakeResp(200)
 
     monkeypatch.setattr("src.browser.cdp_controller.httpx.AsyncClient", FakeAsyncClient)
+    FakeAsyncClient.next_status = 200
+    assert await cdp.is_cdp_reachable() is True
+    FakeAsyncClient.next_status = 500
+    assert await cdp.is_cdp_reachable() is False
+    FakeAsyncClient.raise_on_get = True
+    assert await cdp.is_cdp_reachable() is False
     desc = await cdp.analyze_image_with_llama(media, "Describe photo")
     assert "latte" in desc
