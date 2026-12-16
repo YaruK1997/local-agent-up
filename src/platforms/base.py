@@ -27,6 +27,12 @@ class SocialPlatformAdapter(ABC):
         aspect_ratio: str = "original",
         alt_text: str | None = None,
         location: str | None = None,
+        hashtags: list[str] | None = None,
+        hashtag_placement: str = "block",
+        mentions: list[str] | None = None,
+        mention_mode: str = "typeahead",
+        schedule_at: str | None = None,
+        schedule_mode: str = "local_queue",
     ) -> dict[str, Any]:
         """Upload media, configure crop/caption, pause before publishing, and return preview + confirm_token."""
 
