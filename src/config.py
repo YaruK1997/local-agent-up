@@ -113,11 +113,33 @@ class SocialConfig(BaseModel):
         return p.resolve() if p.is_absolute() else (root / p).resolve()
 
 
+class SchedulerConfig(BaseModel):
+    enabled: bool = True
+    default_mode: str = "local_queue"
+    default_timezone: str = "Asia/Taipei"
+    poll_interval_sec: int = 15
+    max_retries: int = 2
+    retry_backoff_sec: int = 30
+    queue_file: str = "~/.local-agent-up/runtime/schedule_queue.json"
+    pid_file: str = "~/.local-agent-up/runtime/scheduler.pid"
+
+    def _resolve_path(self, raw: str, root: Path = PROJECT_ROOT) -> Path:
+        p = Path(raw).expanduser()
+        return p.resolve() if p.is_absolute() else (root / p).resolve()
+
+    def resolved_queue_file(self, root: Path = PROJECT_ROOT) -> Path:
+        return self._resolve_path(self.queue_file, root)
+
+    def resolved_pid_file(self, root: Path = PROJECT_ROOT) -> Path:
+        return self._resolve_path(self.pid_file, root)
+
+
 class AppConfig(BaseModel):
     llama: LlamaConfig = Field(default_factory=LlamaConfig)
     bridge: BridgeConfig = Field(default_factory=BridgeConfig)
     browser: BrowserConfig = Field(default_factory=BrowserConfig)
     social: SocialConfig = Field(default_factory=SocialConfig)
+    scheduler: SchedulerConfig = Field(default_factory=SchedulerConfig)
 
 
 def load_config(path: Path | str | None = None) -> AppConfig:
