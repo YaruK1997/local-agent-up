@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import Literal
+from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field
@@ -54,6 +54,8 @@ class ScheduleJob(BaseModel):
     published_at: str | None = None
     resolved_mentions: list[str] = Field(default_factory=list)
     unresolved_mentions: list[str] = Field(default_factory=list)
+    collaborator: str | None = None
+    verification_summary: dict[str, Any] | None = None
 
 
 def _get_zoneinfo(tz_name: str) -> ZoneInfo:

@@ -72,6 +72,7 @@ class ScheduleWorker:
             "hashtags": None,
             "mentions": None,
             "mention_mode": job.mention_mode,
+            "collaborator": job.collaborator,
             "schedule_at": None,
             "schedule_mode": "local_queue",
         }
@@ -168,6 +169,7 @@ class ScheduleWorker:
                 "published_at": published_at,
                 "resolved_mentions": resolved_mentions,
                 "unresolved_mentions": unresolved_mentions,
+                "collaborator": job.collaborator,
                 "publish_result": pub_res,
             }
         except Exception as exc:
