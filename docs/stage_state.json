@@ -2,7 +2,7 @@
   "schema_version": "2.0.0",
   "execution_mode": "FULL_AUTO",
   "goal_command_active": true,
-  "current_stage": "STAGE_5",
+  "current_stage": "COMPLETED",
   "updated_at": "2026-12-16T10:53:44+00:00",
   "human_gates": {
     "stage1_spec_dag_approved": false,

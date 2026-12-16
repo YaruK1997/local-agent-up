@@ -6,7 +6,8 @@
 | 組件 | 全域路徑 | 預設埠號 / 權限 |
 | :--- | :--- | :--- |
 | Python 虛擬環境 | `~/.local-agent-up/venv/` | Python 3.12 (non-editable) |
-| 全域設定檔 | `~/.local-agent-up/config.yaml` | `scheduler.poll_interval_sec: 15`, `Asia/Taipei` |
+| 全域設定檔 | `~/.local-agent-up/config.yaml` | `scheduler.poll_interval_sec: 15`, `Asia/Taipei`, `verification.*` |
+| 文案範本與場次行事曆 | `~/.local-agent-up/templates/`、`~/.local-agent-up/config/events_calendar.yaml` | `ig_cosplay_event_v1`、`FF46`–`FF48` / `CWT68`–`CWT69` / `PF41`–`PF42` |
 | `llama-server` 啟動腳本 | `~/.local-agent-up/bin/start_llama.sh` (`~/.local/bin/llama-local`) | `127.0.0.1:8080` |
 | `gemini_bridge` 啟動腳本 | `~/.local-agent-up/bin/start_bridge.sh` | `127.0.0.1:8090` |
 | 專用 Chrome CDP 啟動腳本 | `~/.local-agent-up/bin/start_chrome.sh` | `127.0.0.1:9222` |
@@ -41,5 +42,5 @@ curl -sf http://127.0.0.1:9222/json/version
 ```
 
 ## 4. 安全護欄與人工接手原則
-- **兩階段確認**：無論立即發文、`local_queue` 排程或 `ig_native` 排程，皆必須先呼叫 `social_stage_post` 取得預覽截圖與 `confirm_token`，經人類明確確認後方可呼叫 `social_publish_staged(confirm_token)`。
-- **未登入與 2FA 保護**：遇登入頁、2FA 或安全驗證時，排程任務自動轉為 `PAUSED_AUTH_REQUIRED` 停下通知；請於可見 Chrome 視窗人工完成驗證後，再透過 `social_schedule_manage(action="retry", job_id="...")` 恢復。
+- **兩階段確認與預檢報告 (`verification_report`)**：無論立即發文、`local_queue` 排程或 `ig_native` 排程，皆必須先呼叫 `social_stage_post`（可選傳 `template_id`、`template_vars`、`collaborator`、`verify_before_stage`）取得結構化場次／EXIF／`@handle` 預檢報告、預覽截圖與 `confirm_token`，經人類明確確認後方可呼叫 `social_publish_staged(confirm_token)`。
+- **日文／英文／繁體中文 IG Web 介面支援**：`InstagramWebAdapter` 完整支援 `ja` / `en` / `zh-TW` 按鈕與登入偵測，遇登入頁、2FA 或安全驗證時一律暫停並交由人工於可見 Chrome 視窗完成驗證（排程任務轉為 `PAUSED_AUTH_REQUIRED`，完成後透過 `social_schedule_manage(action="retry", job_id="...")` 恢復）。
