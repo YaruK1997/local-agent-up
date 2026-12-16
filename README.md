@@ -15,6 +15,7 @@
 | **Chrome 持久化登入 Profile** | `~/.local-agent-up/chrome-profile` |
 | **媒體上傳安全收件匣** | `~/.local-agent-up/media_inbox/` |
 | **執行日誌與截圖** | `~/.local-agent-up/runtime/logs/`、`~/.local-agent-up/runtime/screenshots/` |
+| **本地排程佇列（`0600`）** | `~/.local-agent-up/runtime/schedule_queue.json`（含 `flock` 鎖與 `scheduler.pid`） |
 
 ## 安裝與更新全域環境
 
@@ -39,6 +40,19 @@ agy-local
 - 首次使用時，會開啟專用持久化 Chrome 視窗（Profile 位於 `~/.local-agent-up/chrome-profile`）。請在該視窗手動完成一次 Instagram 登入，登入態會永久保存於本地。
 - 也可單獨執行 `llama-local` 啟動 `llama-server`（Port `8080`），或在任何專案目錄執行原本雲端登入的 `agy`，透過全域註冊的 `social_browser` MCP 與 `social-browser` Skill 調度本地瀏覽器。
 - 若需以 Antigravity SDK 本地模式執行，可使用 `agy-local --sdk`。
+
+## v0.2 排程、Hashtag 與 @Mention 功能
+
+- **9 工具 MCP (`social_browser`)**：維持精簡 9 個工具且描述皆 `<= 320` 字元，於既有 8 工具外新增 `social_schedule_manage`（支援 `list` / `status` / `cancel` / `retry`，並遮罩 `confirm_token`）。
+- **Hashtag 正規化**：`social_stage_post` 支援 `hashtags` 與 `hashtag_placement`（`block` 換行區塊或 `inline` 行內接續），自動補 `#`、大小寫無關去重、上限 30 個，並驗證總文案長度 `<= 2200` 字元。
+- **`@` Mention Typeahead 綁定**：支援 `mentions` 與 `mention_mode`（預設 `typeahead` 逐段輸入 `@handle` 並點選 Instagram 下拉選單完成真實標籤綁定，或使用 `plain` 純文字模式；上限 20 個）。
+- **雙引擎排程發佈**：
+  - **`local_queue`（預設）**：接受未來 ISO-8601 `schedule_at`（未含時區預設為 `Asia/Taipei`），建立 `PENDING_APPROVAL` 任務並產出預覽縮圖與單次 `confirm_token`；經使用者確認呼叫 `social_publish_staged` 後轉為 `SCHEDULED`，儲存於 `~/.local-agent-up/runtime/schedule_queue.json`（權限強制 `0600`）。
+  - **`ig_native`（專業 / 創作者帳號）**：支援 Instagram 原生排程開關（`+20 分鐘` 至 `+75 天`），於發佈前暫停回傳預覽截圖待確認。
+- **背景排程守護進程（`start_scheduler.sh`）**：執行 `agy-local` 時會自動檢查並背景啟動 `~/.local-agent-up/bin/start_scheduler.sh`；亦可手動執行查詢狀態：
+  ```bash
+  ~/.local-agent-up/bin/start_scheduler.sh --status
+  ```
 
 ## 安全護欄
 

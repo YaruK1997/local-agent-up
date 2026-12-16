@@ -19,9 +19,22 @@ You have access to the `social_browser` MCP server backed by a persistent local 
    - Specific post/comments: `social_read(target="https://www.instagram.com/p/...", limit=5)`
    - For arbitrary page exploration on allowed domains, use `browser_open`, `browser_snapshot`, `browser_act`, and `browser_screenshot`.
 
-3. **Two-Stage Safe Post Upload (Human-in-the-Loop)**:
-   - Media files MUST live in `media_inbox/` inside the workspace.
+3. **Two-Stage Safe Post Upload & Scheduling (Human-in-the-Loop)**:
+   - Media files MUST live in `media_inbox/` inside the workspace (or `~/.local-agent-up/media_inbox/` globally).
    - If the user asks you to inspect an image and write a caption, call `browser_screenshot(local_image_path="<filename>", analyze_prompt="Describe this photo in Traditional Chinese for an Instagram caption")` first.
-   - Call `social_stage_post(media_paths=[...], caption="...", aspect_ratio="original")` to upload the media, adjust crop, fill the caption via Lexical-compatible input, and pause on the preview screen.
-   - Present the drafted caption and the returned `screenshot_path` to the user and ask for explicit approval.
-   - **ONLY after the user explicitly confirms**, call `social_publish_staged(confirm_token="...")` to click Share.
+   - Call `social_stage_post(...)` with:
+     - `media_paths`, `caption`, `aspect_ratio` (`"original"|"1:1"|"4:5"|"16:9"`), optional `alt_text`, `location`.
+     - **Hashtags**: `hashtags=[...]` and `hashtag_placement="block"` (default, appends after a blank line) or `"inline"` (appends with a space). Tags are normalized (`#tag`), deduplicated, max 30 tags, total caption max 2200 chars.
+     - **Mentions**: `mentions=[...]` and `mention_mode="typeahead"` (default, types `@handle` and selects the Instagram autocomplete match to bind the tag, reporting `resolved_mentions` / `unresolved_mentions`) or `"plain"` (plain text `@handle`). Max 20 mentions.
+     - **Scheduling**: optional `schedule_at` (ISO-8601 string; naive timestamps default to `Asia/Taipei`) and `schedule_mode`:
+       - `"local_queue"` (default): validates media & caption, creates a `PENDING_APPROVAL` job with a preview thumbnail/media copy and single-use `confirm_token` (`sch_...`), and waits for approval. Once approved via `social_publish_staged`, the background scheduler worker publishes at `schedule_at`.
+       - `"ig_native"`: for Instagram Professional/Creator accounts only; `schedule_at` must be between `+20 minutes` and `+75 days` from now. Opens Instagram's Advanced Settings Schedule toggle and pauses before final confirmation.
+   - Present the drafted caption, any scheduled timestamp/mode, and the returned `screenshot_path` to the user and ask for explicit approval.
+   - **ONLY after the user explicitly confirms**, call `social_publish_staged(confirm_token="...")` to either publish immediately, confirm an `ig_native` post, or approve a `local_queue` job into `SCHEDULED`.
+
+4. **Managing Scheduled Jobs**:
+   - Use `social_schedule_manage(action=..., job_id=...)` to manage local scheduled posts (`confirm_token` values are always masked):
+     - `action="list"`: list all jobs in the local queue.
+     - `action="status"`: check a specific `job_id` or omit `job_id` for summary counts across all statuses.
+     - `action="cancel", job_id="..."`: cancel a `PENDING_APPROVAL` or `SCHEDULED` job.
+     - `action="retry", job_id="..."`: reset a `FAILED`, `FAILED_MEDIA_MISSING`, or `PAUSED_AUTH_REQUIRED` job back to `SCHEDULED`.
