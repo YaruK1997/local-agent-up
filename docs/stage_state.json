@@ -2,8 +2,8 @@
   "schema_version": "2.0.0",
   "execution_mode": "FULL_AUTO",
   "goal_command_active": true,
-  "current_stage": "STAGE_3A",
-  "updated_at": "2026-12-16T01:16:09+00:00",
+  "current_stage": "STAGE_4",
+  "updated_at": "2026-12-16T01:22:57+00:00",
   "human_gates": {
     "stage1_spec_dag_approved": false,
     "stage2_impl_review_approved": false
@@ -27,18 +27,25 @@
   },
   "full_auto_usage": {
     "budget_scope": "router_dispatch_payload_estimate_only",
-    "estimated_dispatch_input_tokens": 71082,
-    "cumulative_input_tokens": 71082,
-    "worker_dispatches": 17,
+    "estimated_dispatch_input_tokens": 110559,
+    "cumulative_input_tokens": 110559,
+    "worker_dispatches": 24,
     "task_dispatches": 6,
-    "review_dispatches": 11,
+    "review_dispatches": 18,
     "merge_fixer_dispatches": 0
   },
   "stage3b_counters": {
-    "total_repair_loops": 0,
+    "total_repair_loops": 4,
     "spec_defect_count": 0,
-    "defect_retries": {},
-    "escalated_defects": []
+    "defect_retries": {
+      "DEF-3B-20261216-001": 3,
+      "DEF-3B-20261216-002": 1,
+      "DEF-3B-20261216-003": 1,
+      "DEF-3B-20261216-004": 1
+    },
+    "escalated_defects": [
+      "DEF-3B-20261216-001"
+    ]
   },
   "stage4_counters": {
     "vuln_retries": {}

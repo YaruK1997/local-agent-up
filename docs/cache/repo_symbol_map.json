@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "updated_at": "2026-12-16T01:17:19+00:00",
+  "updated_at": "2026-12-16T01:23:48+00:00",
   "files": {
     "src/__init__.py": {
       "sha256": "sha256:e00ff234c235bc51437125151617a551cd0e57cbf2ff842591d542795494b68e",
@@ -1162,7 +1162,7 @@
       ]
     },
     "tools/run_stage3b.py": {
-      "sha256": "sha256:42c3a3e41a58c3572b1ed525b86f8c47e26fa3ce74803361ae1d941681d6b339",
+      "sha256": "sha256:d84677002c63e10b3c26d6141430365b6592b3f13c590789548df618d0325596",
       "symbols": [
         {
           "kind": "class",
@@ -1184,7 +1184,7 @@
             "reset_counters",
             "record_spec_defect",
             "_run_test_command",
-            "_parse_unittest_outcomes",
+            "_parse_pytest_outcomes",
             "_check_coverage",
             "_check_ec_mapping",
             "_compute_src_digest",
@@ -1195,17 +1195,37 @@
           ],
           "lines": [
             89,
-            627
+            648
           ],
           "doc_head": "階段 3B 確定性多輪測試與獨立審查執行器。"
+        },
+        {
+          "kind": "function",
+          "name": "_collect_executable_lines",
+          "signature": "def _collect_executable_lines(py_path: Path) -> set[int]",
+          "lines": [
+            651,
+            667
+          ],
+          "doc_head": "透過 AST/CodeObject `co_lines()` 收集單一 Python 檔案所有可執行行號。"
+        },
+        {
+          "kind": "function",
+          "name": "_run_pytest_with_sys_monitoring_coverage",
+          "signature": "def _run_pytest_with_sys_monitoring_coverage(root: Path) -> int",
+          "lines": [
+            670,
+            771
+          ],
+          "doc_head": "使用 Python 3.12 內建 `sys.monitoring` 執行 pytest 並寫入 `.scratch/coverage.json`。"
         },
         {
           "kind": "function",
           "name": "build_arg_parser",
           "signature": "def build_arg_parser() -> argparse.ArgumentParser",
           "lines": [
-            630,
-            637
+            774,
+            782
           ],
           "doc_head": ""
         },
@@ -1214,15 +1234,15 @@
           "name": "main",
           "signature": "def main(argv: list[str] | None=None) -> int",
           "lines": [
-            640,
-            656
+            785,
+            803
           ],
           "doc_head": ""
         }
       ]
     },
     "tools/run_stage4.py": {
-      "sha256": "sha256:365c0dbde8333ea5e3ceff3f462970fe0bda56cea91c41b41e8a6b8e9435698d",
+      "sha256": "sha256:916a3fa2c448f2afde2a824d1c030f5dad85b61f0553ae13cbde3b27053b1da3",
       "symbols": [
         {
           "kind": "class",
@@ -1251,7 +1271,7 @@
           ],
           "lines": [
             69,
-            478
+            507
           ],
           "doc_head": "階段 4 確定性資安掃描與豁免檢核器。"
         },
@@ -1260,8 +1280,8 @@
           "name": "build_arg_parser",
           "signature": "def build_arg_parser() -> argparse.ArgumentParser",
           "lines": [
-            481,
-            485
+            510,
+            514
           ],
           "doc_head": ""
         },
@@ -1270,8 +1290,8 @@
           "name": "main",
           "signature": "def main(argv: list[str] | None=None) -> int",
           "lines": [
-            488,
-            493
+            517,
+            522
           ],
           "doc_head": ""
         }
