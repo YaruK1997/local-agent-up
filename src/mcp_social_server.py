@@ -7,6 +7,7 @@ stay concise, deterministic, and protected by human-in-the-loop guardrails.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import inspect
 import json
 from pathlib import Path
 import shutil
@@ -21,7 +22,9 @@ from src.platforms.base import SocialPlatformAdapter
 from src.platforms.instagram import InstagramWebAdapter
 from src.scheduler.models import JobStatus, ScheduleJob, parse_schedule_time
 from src.scheduler.store import ScheduleStore
-from src.social.caption_builder import build_caption
+from src.social.caption_builder import build_caption, validate_and_normalize_mention
+from src.social.template_engine import TemplateRenderResult, render_template
+from src.social.verifier import VerificationReport, run_pre_stage_verification
 
 cfg = load_config()
 controller = ChromeCDPController(cfg)
@@ -166,7 +169,7 @@ async def social_read(
 @mcp.tool()
 async def social_stage_post(
     media_paths: list[str],
-    caption: str,
+    caption: str = "",
     aspect_ratio: str = "original",
     alt_text: str | None = None,
     location: str | None = None,
@@ -177,27 +180,115 @@ async def social_stage_post(
     mention_mode: str = "typeahead",
     schedule_at: str | None = None,
     schedule_mode: str = "local_queue",
+    template_id: str | None = None,
+    template_vars: dict[str, Any] | None = None,
+    collaborator: str | None = None,
+    verify_before_stage: bool = True,
 ) -> str:
-    """Stage a post with media from media_inbox/, hashtags, @mentions, and optional schedule_at (local_queue or ig_native). Returns preview screenshot and confirm_token before publishing."""
+    """Stage a post (or template_id) with media_inbox/ files, hashtags, @mentions, optional collaborator, pre-stage verify, and schedule_at. Returns verification_report, screenshot, and confirm_token."""
     try:
         adapter = _get_adapter(platform)
-        if schedule_at is not None and schedule_mode == "local_queue":
-            if mention_mode not in {"typeahead", "plain"}:
-                raise GuardError(
-                    f"Invalid mention_mode {mention_mode!r}; expected 'typeahead' or 'plain'."
-                )
-            built = build_caption(
-                caption=caption,
-                hashtags=hashtags,
-                hashtag_placement=hashtag_placement,
-                mentions=mentions,
+
+        rendered: TemplateRenderResult | None = None
+        eff_caption = caption
+        eff_hashtags = hashtags
+        eff_collaborator = collaborator
+        eff_aspect_ratio = aspect_ratio
+        eff_mention_mode = mention_mode
+        eff_hashtag_placement = hashtag_placement
+
+        if template_id is not None:
+            rendered = render_template(
+                template_id=template_id,
+                template_vars=template_vars,
+                templates_dir=cfg.verification.resolved_templates_dir(),
+                extra_hashtags=hashtags,
             )
+            eff_caption = rendered.caption
+            eff_hashtags = None
+            eff_collaborator = collaborator if collaborator is not None else rendered.collaborator
+            eff_aspect_ratio = (
+                aspect_ratio if aspect_ratio != "original" else rendered.aspect_ratio
+            )
+            eff_mention_mode = (
+                mention_mode if mention_mode != "typeahead" else rendered.mention_mode
+            )
+            eff_hashtag_placement = (
+                hashtag_placement
+                if hashtag_placement != "block"
+                else rendered.hashtag_placement
+            )
+
+        norm_collaborator: str | None = None
+        if eff_collaborator is not None:
+            norm_collaborator = validate_and_normalize_mention(eff_collaborator).lstrip("@")
+
+        if eff_mention_mode not in {"typeahead", "plain"}:
+            raise GuardError(
+                f"Invalid mention_mode {eff_mention_mode!r}; expected 'typeahead' or 'plain'."
+            )
+
+        built = build_caption(
+            caption=eff_caption,
+            hashtags=eff_hashtags,
+            hashtag_placement=eff_hashtag_placement,
+            mentions=mentions,
+        )
+        validated_files = controller.media_guard.validate_media_paths(media_paths)
+
+        parsed_dt = None
+        if schedule_at is not None and schedule_mode == "local_queue":
             parsed_dt = parse_schedule_time(
                 schedule_at,
                 default_timezone=cfg.scheduler.default_timezone,
                 mode="local_queue",
             )
-            validated_files = controller.media_guard.validate_media_paths(media_paths)
+
+        verification_report: VerificationReport | None = None
+        if verify_before_stage:
+            handles_to_verify: list[str] = []
+            seen_handles: set[str] = set()
+            raw_candidates = list(built.mentions) + (
+                [f"@{norm_collaborator}"] if norm_collaborator else []
+            )
+            for raw_handle in raw_candidates:
+                key = raw_handle.lstrip("@").strip().lower()
+                if key and key not in seen_handles:
+                    seen_handles.add(key)
+                    handles_to_verify.append(raw_handle)
+
+            has_event_meta = rendered is not None and bool(rendered.event_code)
+            verification_report = await run_pre_stage_verification(
+                event_code=rendered.event_code if has_event_meta else None,
+                day_num=rendered.day_num if has_event_meta else None,
+                event_date=rendered.event_date if has_event_meta else None,
+                hashtags=built.hashtags,
+                media_paths=validated_files,
+                handles=handles_to_verify,
+                reader=adapter,
+                events_calendar_path=(
+                    cfg.verification.resolved_events_calendar_path() if has_event_meta else None
+                ),
+                known_handles_path=cfg.verification.resolved_known_handles_path(),
+                exif_max_day_diff=cfg.verification.exif_max_day_diff,
+                handle_check_timeout_sec=cfg.verification.handle_check_timeout_sec,
+                strict_verify=cfg.verification.strict_verify,
+            )
+            if verification_report.auth_required:
+                return _json_reply(
+                    verification_report.auth_payload
+                    or {
+                        "platform": adapter.platform_name,
+                        "status": "login_required",
+                        "verification_report": verification_report.to_dict(),
+                        "message": "Authentication required before staging.",
+                    }
+                )
+
+        report_dict = verification_report.to_dict() if verification_report else None
+
+        if schedule_at is not None and schedule_mode == "local_queue":
+            assert parsed_dt is not None
             preview_path = _generate_local_schedule_preview(
                 validated_files[0], cfg.social.resolved_screenshots_dir()
             )
@@ -206,50 +297,74 @@ async def social_stage_post(
                 caption=built.caption,
                 schedule_at=parsed_dt.isoformat(),
                 platform=adapter.platform_name,
-                aspect_ratio=aspect_ratio,
+                aspect_ratio=eff_aspect_ratio,
                 alt_text=alt_text,
                 location=location,
                 hashtags=built.hashtags,
                 mentions=built.mentions,
-                mention_mode=mention_mode,  # type: ignore[arg-type]
+                mention_mode=eff_mention_mode,  # type: ignore[arg-type]
                 schedule_mode="local_queue",
                 preview_screenshot_path=str(preview_path),
                 max_retries=cfg.scheduler.max_retries,
+                collaborator=norm_collaborator,
+                verification_summary=(
+                    verification_report.summary() if verification_report else None
+                ),
             )
-            return _json_reply(
-                {
-                    "platform": job.platform,
-                    "status": "staged_pending_confirmation",
-                    "schedule_mode": "local_queue",
-                    "job_id": job.job_id,
-                    "confirm_token": job.confirm_token,
-                    "schedule_at": job.schedule_at,
-                    "media_files": job.media_paths,
-                    "caption_preview": job.caption,
-                    "hashtags": job.hashtags,
-                    "mentions": job.mentions,
-                    "screenshot_path": str(preview_path),
-                    "message": (
-                        f"Local scheduled post staged for {job.schedule_at} (job {job.job_id}). "
-                        "Show the caption and preview screenshot to the user, and call "
-                        "social_publish_staged(confirm_token) only after explicit approval."
-                    ),
-                }
-            )
+            reply: dict[str, Any] = {
+                "platform": job.platform,
+                "status": "staged_pending_confirmation",
+                "schedule_mode": "local_queue",
+                "job_id": job.job_id,
+                "confirm_token": job.confirm_token,
+                "schedule_at": job.schedule_at,
+                "media_files": job.media_paths,
+                "caption_preview": job.caption,
+                "hashtags": job.hashtags,
+                "mentions": job.mentions,
+                "screenshot_path": str(preview_path),
+                "verification_report": report_dict,
+                "message": (
+                    f"Local scheduled post staged for {job.schedule_at} (job {job.job_id}). "
+                    "Show the caption and preview screenshot to the user, and call "
+                    "social_publish_staged(confirm_token) only after explicit approval."
+                ),
+            }
+            if norm_collaborator is not None:
+                reply["collaborator"] = norm_collaborator
+            return _json_reply(reply)
 
-        res = await adapter.stage_post(
-            media_paths=media_paths,
-            caption=caption,
-            aspect_ratio=aspect_ratio,
-            alt_text=alt_text,
-            location=location,
-            hashtags=hashtags,
-            hashtag_placement=hashtag_placement,
-            mentions=mentions,
-            mention_mode=mention_mode,
-            schedule_at=schedule_at,
-            schedule_mode=schedule_mode,
-        )
+        stage_kwargs: dict[str, Any] = {
+            "media_paths": media_paths,
+            "caption": eff_caption,
+            "aspect_ratio": eff_aspect_ratio,
+            "alt_text": alt_text,
+            "location": location,
+            "hashtags": eff_hashtags,
+            "hashtag_placement": eff_hashtag_placement,
+            "mentions": mentions,
+            "mention_mode": eff_mention_mode,
+            "schedule_at": schedule_at,
+            "schedule_mode": schedule_mode,
+        }
+        try:
+            sig = inspect.signature(adapter.stage_post)
+            accepts_var_kw = any(
+                param.kind == inspect.Parameter.VAR_KEYWORD
+                for param in sig.parameters.values()
+            )
+            if norm_collaborator is not None and (
+                accepts_var_kw or "collaborator" in sig.parameters
+            ):
+                stage_kwargs["collaborator"] = norm_collaborator
+        except (TypeError, ValueError):
+            pass
+
+        res = await adapter.stage_post(**stage_kwargs)
+        if isinstance(res, dict):
+            res["verification_report"] = report_dict
+            if norm_collaborator is not None and "collaborator" not in res:
+                res["collaborator"] = norm_collaborator
         return _json_reply(res)
     except Exception as exc:
         return _json_reply({"status": "error", "error": str(exc)})
