@@ -8,24 +8,27 @@
     {
       "name": "CP-0",
       "stage": "INIT",
-      "git_tag": "cp/CP-0-20261215_125137",
-      "commit_sha": "86aa110f181b0c95a58a7f87f9e3e1022a62fdf7",
-      "created_at": "2026-12-15T12:51:37+00:00",
+      "git_tag": "cp/CP-0-20261216_103601",
+      "commit_sha": "8b82c4e32a0b5af3764d37a7b1188d0a1765b6d6",
+      "created_at": "2026-12-16T10:36:01+00:00",
       "rollback_count": 0,
       "snapshot_dir": ".scratch/checkpoints/CP-0",
       "snapshot_files": [
+        "docs/00_task_dag.json",
+        "docs/01_spec.md",
+        "docs/01_plan.md",
         "docs/stage_state.json",
         "gates.yml",
         "docs/cache/"
       ],
-      "verification_note": "Full Auto Mode initial clean baseline"
+      "verification_note": "v0.3.0 clean baseline on auto/dev"
     },
     {
       "name": "CP-1",
       "stage": "STAGE_1",
-      "git_tag": "cp/CP-1-20261216_010839",
-      "commit_sha": "957d5ba4139ff49b0cb81fa5d479a59c72848f73",
-      "created_at": "2026-12-16T01:08:39+00:00",
+      "git_tag": "cp/CP-1-20261216_103947",
+      "commit_sha": "d7aaa652fa991bb49813c432aef10cea729fcc32",
+      "created_at": "2026-12-16T10:39:47+00:00",
       "rollback_count": 0,
       "snapshot_dir": ".scratch/checkpoints/CP-1",
       "snapshot_files": [
@@ -36,14 +39,14 @@
         "gates.yml",
         "docs/cache/"
       ],
-      "verification_note": "R1-R3 cold-read passed (0 blocking); 00_task_dag.json validated"
+      "verification_note": "v0.3.0 Stage 1 R1-R3 passed (0 blocking); all spec_slices <=800 tokens"
     },
     {
       "name": "CP-2",
       "stage": "STAGE_2",
-      "git_tag": "cp/CP-2-20261216_011719",
-      "commit_sha": "7aa87277e14d8c7343be767af6ce36dda6d3c82a",
-      "created_at": "2026-12-16T01:17:19+00:00",
+      "git_tag": "cp/CP-2-20261216_104952",
+      "commit_sha": "a3913cea54c7b215901e15c8c070cb09849c7d7c",
+      "created_at": "2026-12-16T10:49:52+00:00",
       "rollback_count": 0,
       "snapshot_dir": ".scratch/checkpoints/CP-2",
       "snapshot_files": [
@@ -54,14 +57,14 @@
         "gates.yml",
         "docs/cache/"
       ],
-      "verification_note": "All worktrees merged; W4 automated gate 2 review passed (0 Critical/Important)"
+      "verification_note": "All v0.3.0 worktrees merged; W4 automated Gate 2 review passed (0 Critical/Important)"
     },
     {
       "name": "CP-3",
       "stage": "STAGE_3B",
-      "git_tag": "cp/CP-3-20261216_012349",
-      "commit_sha": "ef44780a9c8d5d09470449ece4b8df4572a2311f",
-      "created_at": "2026-12-16T01:23:49+00:00",
+      "git_tag": "cp/CP-3-20261216_105341",
+      "commit_sha": "8257e72ad5cbf6804e2879d705757029c0981a58",
+      "created_at": "2026-12-16T10:53:41+00:00",
       "rollback_count": 0,
       "snapshot_dir": ".scratch/checkpoints/CP-3",
       "snapshot_files": [
@@ -72,14 +75,14 @@
         "gates.yml",
         "docs/cache/"
       ],
-      "verification_note": "Stage 3B Exit 0: global 83.37%, core >=90%, EC 100%, R3 dual-run + W4 review passed"
+      "verification_note": "Stage 3B Exit 0: global 86.09%, core >=90%, EC 100%, R3 dual-run + W4 review passed"
     },
     {
       "name": "CP-4",
       "stage": "STAGE_4",
-      "git_tag": "cp/CP-4-20261216_012357",
-      "commit_sha": "ef139269726ec928fadcc316bbb021672fd25207",
-      "created_at": "2026-12-16T01:23:57+00:00",
+      "git_tag": "cp/CP-4-20261216_105412",
+      "commit_sha": "4293dccdaea46646f4898be411f0ea1c22291c3e",
+      "created_at": "2026-12-16T10:54:12+00:00",
       "rollback_count": 0,
       "snapshot_dir": ".scratch/checkpoints/CP-4",
       "snapshot_files": [
@@ -95,9 +98,9 @@
     {
       "name": "CP-5",
       "stage": "STAGE_5",
-      "git_tag": "cp/CP-5-20261216_012442",
-      "commit_sha": "471c142acbdd7a5edc909a1842f80a931a4b90bc",
-      "created_at": "2026-12-16T01:24:42+00:00",
+      "git_tag": "cp/CP-5-20261216_105505",
+      "commit_sha": "51cbc53efaae275bcf5bed6506d0cab13e10f1eb",
+      "created_at": "2026-12-16T10:55:05+00:00",
       "rollback_count": 0,
       "snapshot_dir": ".scratch/checkpoints/CP-5",
       "snapshot_files": [
@@ -108,7 +111,7 @@
         "gates.yml",
         "docs/cache/"
       ],
-      "verification_note": "Global install + 3x healthcheck & 9-tool MCP handshake passed"
+      "verification_note": "v0.3.0 global install + Japanese IG auth + 3x 9-tool MCP handshake passed"
     }
   ]
 }
