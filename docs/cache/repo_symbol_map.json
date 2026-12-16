@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "updated_at": "2026-12-16T01:07:53+00:00",
+  "updated_at": "2026-12-16T01:17:19+00:00",
   "files": {
     "src/__init__.py": {
       "sha256": "sha256:e00ff234c235bc51437125151617a551cd0e57cbf2ff842591d542795494b68e",
@@ -161,7 +161,7 @@
       ]
     },
     "src/config.py": {
-      "sha256": "sha256:064ff3a524b0761ec62c836e8a753da725c9bdc8273151181d1b76d6dacac31a",
+      "sha256": "sha256:88e9b29c18419415943f1683f867e486b4d93439639a98bb3efc07259340eea0",
       "symbols": [
         {
           "kind": "class",
@@ -223,11 +223,25 @@
         },
         {
           "kind": "class",
+          "name": "SchedulerConfig",
+          "methods": [
+            "_resolve_path",
+            "resolved_queue_file",
+            "resolved_pid_file"
+          ],
+          "lines": [
+            116,
+            134
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "class",
           "name": "AppConfig",
           "methods": [],
           "lines": [
-            116,
-            120
+            137,
+            142
           ],
           "doc_head": ""
         },
@@ -236,8 +250,8 @@
           "name": "load_config",
           "signature": "def load_config(path: Path | str | None=None) -> AppConfig",
           "lines": [
-            123,
-            139
+            145,
+            161
           ],
           "doc_head": ""
         }
@@ -339,15 +353,15 @@
       ]
     },
     "src/mcp_social_server.py": {
-      "sha256": "sha256:5c88c9fa324e95331e712b55667cc4b954255d11a6d149891980157d119905cd",
+      "sha256": "sha256:14d22c6fa873f67fc5d8fe5a04a44b05db63d68a335c5b745264a6726d73359a",
       "symbols": [
         {
           "kind": "function",
           "name": "_get_adapter",
           "signature": "def _get_adapter(platform: str) -> SocialPlatformAdapter",
           "lines": [
-            30,
-            35
+            37,
+            42
           ],
           "doc_head": ""
         },
@@ -356,18 +370,38 @@
           "name": "_json_reply",
           "signature": "def _json_reply(payload: dict[str, Any]) -> str",
           "lines": [
-            38,
-            39
+            45,
+            46
           ],
           "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_generate_local_schedule_preview",
+          "signature": "def _generate_local_schedule_preview(media_path: Path, out_dir: Path) -> Path",
+          "lines": [
+            49,
+            68
+          ],
+          "doc_head": "Create a PNG thumbnail preview for an image, or copy non-image media as fallback."
+        },
+        {
+          "kind": "function",
+          "name": "_serialize_job",
+          "signature": "def _serialize_job(job: ScheduleJob) -> dict[str, Any]",
+          "lines": [
+            71,
+            76
+          ],
+          "doc_head": "Serialize a ScheduleJob while masking any active single-use confirm_token."
         },
         {
           "kind": "function",
           "name": "browser_open",
           "signature": "def browser_open(url: str) -> str",
           "lines": [
-            43,
-            49
+            80,
+            86
           ],
           "doc_head": "Open an allowed HTTP(S) URL in the persistent Chrome browser."
         },
@@ -376,8 +410,8 @@
           "name": "browser_snapshot",
           "signature": "def browser_snapshot(max_nodes: int=120) -> str",
           "lines": [
-            53,
-            65
+            90,
+            102
           ],
           "doc_head": "Capture a compact interactive element list ([uid] role \"label\") for the active tab."
         },
@@ -386,8 +420,8 @@
           "name": "browser_act",
           "signature": "def browser_act(action: str, uid: str | None=None, text: str | None=None) -> str",
           "lines": [
-            69,
-            75
+            106,
+            112
           ],
           "doc_head": "Interact with the page. action: click | type | scroll_down | scroll_up | press."
         },
@@ -396,8 +430,8 @@
           "name": "browser_upload",
           "signature": "def browser_upload(file_paths: list[str], uid: str | None=None) -> str",
           "lines": [
-            79,
-            85
+            116,
+            122
           ],
           "doc_head": "Upload validated media file(s) from media_inbox/ into a file input on the page."
         },
@@ -406,8 +440,8 @@
           "name": "browser_screenshot",
           "signature": "def browser_screenshot(analyze_prompt: str | None=None, local_image_path: str | None=None) -> str",
           "lines": [
-            89,
-            110
+            126,
+            147
           ],
           "doc_head": "Take a browser screenshot (or inspect a local image in media_inbox/) optionally using local Gemma 4 E4B vision."
         },
@@ -416,38 +450,48 @@
           "name": "social_read",
           "signature": "def social_read(target: str='feed', limit: int=5, platform: str='instagram') -> str",
           "lines": [
-            114,
-            126
+            151,
+            163
           ],
           "doc_head": "Read social media state. target: 'session' (check login), 'feed', '@username', or a full post URL."
         },
         {
           "kind": "function",
           "name": "social_stage_post",
-          "signature": "def social_stage_post(media_paths: list[str], caption: str, aspect_ratio: str='original', alt_text: str | None=None, location: str | None=None, platform: str='instagram') -> str",
+          "signature": "def social_stage_post(media_paths: list[str], caption: str, aspect_ratio: str='original', alt_text: str | None=None, location: str | None=None, platform: str='instagram', hashtags: list[str] | None=None, hashtag_placement: str='block', mentions: list[str] | None=None, mention_mode: str='typeahead', schedule_at: str | None=None, schedule_mode: str='local_queue') -> str",
           "lines": [
-            130,
-            150
+            167,
+            255
           ],
-          "doc_head": "Upload media from media_inbox/, set aspect_ratio (original|1:1|4:5|16:9), fill caption, and STOP before Share to return preview screenshot + confirm_token."
+          "doc_head": "Stage a post with media from media_inbox/, hashtags, @mentions, and optional schedule_at (local_queue or ig_native). Returns preview screenshot and confirm_token before publishing."
         },
         {
           "kind": "function",
           "name": "social_publish_staged",
           "signature": "def social_publish_staged(confirm_token: str, platform: str='instagram') -> str",
           "lines": [
-            154,
-            164
+            259,
+            287
           ],
-          "doc_head": "Click the final Share/Publish button for a previously staged post using confirm_token after user confirmation."
+          "doc_head": "Confirm and publish or schedule a previously staged post using confirm_token after user approval."
+        },
+        {
+          "kind": "function",
+          "name": "social_schedule_manage",
+          "signature": "def social_schedule_manage(action: str='list', job_id: str | None=None) -> str",
+          "lines": [
+            291,
+            358
+          ],
+          "doc_head": "Manage local scheduled posts. action: 'list' | 'status' | 'cancel' | 'retry'; pass job_id for status, cancel, or retry."
         },
         {
           "kind": "function",
           "name": "main",
           "signature": "def main() -> None",
           "lines": [
-            167,
-            168
+            361,
+            362
           ],
           "doc_head": ""
         }
@@ -458,7 +502,7 @@
       "symbols": []
     },
     "src/platforms/base.py": {
-      "sha256": "sha256:48441b85108e0eecc3502dec53df6d6e00c166b2c40ce43841aa96dd6909f471",
+      "sha256": "sha256:93c0b6dd01b69798fad7472e5c425a30244e8beb9573843e966e51597e844a59",
       "symbols": [
         {
           "kind": "class",
@@ -471,22 +515,22 @@
           ],
           "lines": [
             9,
-            35
+            41
           ],
           "doc_head": "Unified interface so new platforms (Threads, X, etc.) plug in cleanly."
         }
       ]
     },
     "src/platforms/instagram.py": {
-      "sha256": "sha256:c8fb1f7200ad259a58567de4749b2064dc1d68324c31ce21cbe432092bd6620d",
+      "sha256": "sha256:2cc22ae73b9db6b0b3557e53f1272abde958c6cc1fbd312179f84762154c6110",
       "symbols": [
         {
           "kind": "function",
           "name": "_find_first_visible",
           "signature": "def _find_first_visible(root: Page | Locator, selectors: list[str], timeout_ms: int=4000) -> Locator | None",
           "lines": [
-            29,
-            45
+            61,
+            77
           ],
           "doc_head": "Returns the first visible locator matching any selector in order."
         },
@@ -495,10 +539,30 @@
           "name": "_button_selectors",
           "signature": "def _button_selectors(labels: list[str]) -> list[str]",
           "lines": [
-            48,
-            56
+            80,
+            88
           ],
           "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_exact_button_selectors",
+          "signature": "def _exact_button_selectors(labels: list[str]) -> list[str]",
+          "lines": [
+            91,
+            98
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_option_matches_handle",
+          "signature": "def _option_matches_handle(raw_text: str, target_handle: str) -> bool",
+          "lines": [
+            101,
+            111
+          ],
+          "doc_head": "Return True iff option text contains an exact case-insensitive match for @handle."
         },
         {
           "kind": "class",
@@ -507,14 +571,280 @@
             "__init__",
             "check_session",
             "read_content",
+            "_find_matching_mention_option",
+            "_type_caption_with_mentions",
+            "_configure_ig_native_schedule",
             "stage_post",
             "publish_staged"
           ],
           "lines": [
-            59,
-            423
+            114,
+            782
           ],
           "doc_head": "Drives Instagram Web reliably using CDP + bilingual selectors + human-in-the-loop publishing."
+        }
+      ]
+    },
+    "src/scheduler/__init__.py": {
+      "sha256": "sha256:eabcf2be9c1cffe90919b7d8648884453daac5f7b15b2aa78130777bf936ca8a",
+      "symbols": []
+    },
+    "src/scheduler/models.py": {
+      "sha256": "sha256:66a1f45fe91f100dc05beb5c54c61cf457b6da721f7f3d5bc68ebb86380d9a86",
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "JobStatus",
+          "methods": [],
+          "lines": [
+            18,
+            28
+          ],
+          "doc_head": "Lifecycle states of a scheduled social media post job."
+        },
+        {
+          "kind": "class",
+          "name": "ScheduleJob",
+          "methods": [],
+          "lines": [
+            31,
+            56
+          ],
+          "doc_head": "Serializable schema for a scheduled post stored in the queue."
+        },
+        {
+          "kind": "function",
+          "name": "_get_zoneinfo",
+          "signature": "def _get_zoneinfo(tz_name: str) -> ZoneInfo",
+          "lines": [
+            59,
+            63
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "parse_iso_datetime",
+          "signature": "def parse_iso_datetime(schedule_at: str, default_timezone: str='Asia/Taipei') -> datetime",
+          "lines": [
+            66,
+            89
+          ],
+          "doc_head": "Parse an ISO-8601 timestamp string into a timezone-aware datetime."
+        },
+        {
+          "kind": "function",
+          "name": "parse_schedule_time",
+          "signature": "def parse_schedule_time(schedule_at: str, default_timezone: str='Asia/Taipei', now: datetime | None=None, mode: ScheduleMode='local_queue') -> datetime",
+          "lines": [
+            92,
+            122
+          ],
+          "doc_head": "Validate and parse a future schedule timestamp according to the schedule mode."
+        }
+      ]
+    },
+    "src/scheduler/store.py": {
+      "sha256": "sha256:2fbfbd9821f9d8c16ad39ceb8f205b2f95903c796aaa23e7fe238e555f1a8bf6",
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "_now_iso",
+          "signature": "def _now_iso() -> str",
+          "lines": [
+            31,
+            32
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "class",
+          "name": "ScheduleStore",
+          "methods": [
+            "__init__",
+            "_locked",
+            "_save_jobs_unlocked",
+            "_backup_corrupt_unlocked",
+            "_load_jobs_unlocked",
+            "ensure_initialized",
+            "create_pending_job",
+            "approve_by_token",
+            "has_token",
+            "list_jobs",
+            "get_job",
+            "claim_due_jobs",
+            "update_job_status",
+            "cancel_job",
+            "retry_job"
+          ],
+          "lines": [
+            35,
+            322
+          ],
+          "doc_head": "Persistent schedule job store backed by an flock-guarded atomic JSON file."
+        }
+      ]
+    },
+    "src/scheduler/worker.py": {
+      "sha256": "sha256:7103878d0ac40b36e52a8d5e2dda745679517191bd6c0f2795cce9eb81bee630",
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "ScheduleWorker",
+          "methods": [
+            "__init__",
+            "_now",
+            "_sleep",
+            "_build_stage_kwargs",
+            "_pause_for_auth",
+            "_process_single_job",
+            "process_due_jobs_once",
+            "run_forever"
+          ],
+          "lines": [
+            32,
+            258
+          ],
+          "doc_head": "Polls ScheduleStore for due SCHEDULED jobs and publishes them safely via an adapter."
+        },
+        {
+          "kind": "function",
+          "name": "_is_pid_running",
+          "signature": "def _is_pid_running(pid: int) -> bool",
+          "lines": [
+            261,
+            272
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "get_worker_status",
+          "signature": "def get_worker_status(cfg: AppConfig) -> dict[str, Any]",
+          "lines": [
+            275,
+            317
+          ],
+          "doc_head": "Return scheduler worker process liveness, queue permissions, and job counts."
+        },
+        {
+          "kind": "function",
+          "name": "_run_cli_async",
+          "signature": "def _run_cli_async(cfg: AppConfig, *, once: bool) -> int",
+          "lines": [
+            320,
+            343
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "main",
+          "signature": "def main(argv: list[str] | None=None) -> int",
+          "lines": [
+            346,
+            376
+          ],
+          "doc_head": "CLI entrypoint for the local scheduler worker (--once, --status, or daemon)."
+        }
+      ]
+    },
+    "src/social/__init__.py": {
+      "sha256": "sha256:ea4403c71ef84cc8f0db9c7b7d684da4f91c67f86a354bed38031a944545fc67",
+      "symbols": []
+    },
+    "src/social/caption_builder.py": {
+      "sha256": "sha256:0efc159b9262c08c3a5cfe6860fc09dddd477d342c6469b75b88683260947d36",
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "CaptionBuildResult",
+          "methods": [],
+          "lines": [
+            22,
+            31
+          ],
+          "doc_head": "Result of building and validating an Instagram caption."
+        },
+        {
+          "kind": "function",
+          "name": "normalize_hashtag",
+          "signature": "def normalize_hashtag(raw: str) -> str | None",
+          "lines": [
+            34,
+            41
+          ],
+          "doc_head": "Normalize a raw hashtag string, or return None if empty after stripping."
+        },
+        {
+          "kind": "function",
+          "name": "normalize_hashtags",
+          "signature": "def normalize_hashtags(raw_tags: list[str] | None) -> list[str]",
+          "lines": [
+            44,
+            58
+          ],
+          "doc_head": "Normalize and case-insensitively deduplicate hashtags in first-seen order."
+        },
+        {
+          "kind": "function",
+          "name": "validate_and_normalize_mention",
+          "signature": "def validate_and_normalize_mention(raw: str) -> str",
+          "lines": [
+            61,
+            81
+          ],
+          "doc_head": "Validate an Instagram @mention handle and return '@handle' or raise GuardError."
+        },
+        {
+          "kind": "function",
+          "name": "normalize_mentions",
+          "signature": "def normalize_mentions(raw_mentions: list[str] | None) -> list[str]",
+          "lines": [
+            84,
+            96
+          ],
+          "doc_head": "Validate, normalize, and case-insensitively deduplicate mentions in order."
+        },
+        {
+          "kind": "function",
+          "name": "extract_caption_hashtags",
+          "signature": "def extract_caption_hashtags(text: str) -> list[str]",
+          "lines": [
+            99,
+            104
+          ],
+          "doc_head": "Extract normalized, deduplicated hashtags already present in text."
+        },
+        {
+          "kind": "function",
+          "name": "extract_caption_mentions",
+          "signature": "def extract_caption_mentions(text: str) -> list[str]",
+          "lines": [
+            107,
+            122
+          ],
+          "doc_head": "Extract valid, deduplicated @mentions from text without matching emails."
+        },
+        {
+          "kind": "function",
+          "name": "build_caption",
+          "signature": "def build_caption(caption: str='', hashtags: list[str] | None=None, hashtag_placement: str='block', mentions: list[str] | None=None) -> CaptionBuildResult",
+          "lines": [
+            125,
+            202
+          ],
+          "doc_head": "Build and validate a caption with normalized hashtags and @mentions."
+        },
+        {
+          "kind": "function",
+          "name": "segment_caption_for_mentions",
+          "signature": "def segment_caption_for_mentions(caption: str) -> list[tuple[str, str]]",
+          "lines": [
+            205,
+            222
+          ],
+          "doc_head": "Split a caption into ('text', str) and ('mention', '@handle') segments."
         }
       ]
     },
