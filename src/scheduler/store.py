@@ -10,7 +10,7 @@ import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterator
+from typing import Any, Iterator
 from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
@@ -129,6 +129,8 @@ class ScheduleStore:
         schedule_mode: ScheduleMode = "local_queue",
         preview_screenshot_path: str | None = None,
         max_retries: int = 2,
+        collaborator: str | None = None,
+        verification_summary: dict[str, Any] | None = None,
     ) -> ScheduleJob:
         """Create and persist a new PENDING_APPROVAL job with a single-use confirm_token."""
         now_iso = _now_iso()
@@ -149,6 +151,10 @@ class ScheduleStore:
             confirm_token=f"sch_{secrets.token_urlsafe(9)}",
             preview_screenshot_path=preview_screenshot_path,
             max_retries=max_retries,
+            collaborator=collaborator,
+            verification_summary=(
+                dict(verification_summary) if verification_summary is not None else None
+            ),
             created_at=now_iso,
             updated_at=now_iso,
         )
