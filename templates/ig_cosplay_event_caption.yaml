@@ -1,0 +1,92 @@
+template_id: ig_cosplay_event_v1
+version: "1.0"
+description: Reusable Instagram cosplay / doujin event portrait caption template derived from tsukumo_portrait post DgWtfLiGEqK.
+
+source_reference:
+  url: https://www.instagram.com/p/DgWtfLiGEqK/
+  author_account: tsukumo_portrait
+  collaborator_account: yaru_tsukumo
+  post_type: carousel (multiple photos, photo tag icon present on media)
+  observed_ui_locale: ja
+  verbatim_caption: |
+    2026 Aug. 23 FF47 Day3
+
+    In Frame: @nozomi_cosp
+
+    #cosplay #ff47 #コスプレ
+
+render_settings:
+  hashtag_placement: block   # appends after \n\n via build_caption()
+  mention_mode: typeahead    # binds @handle only on exact case-insensitive popup match
+  aspect_ratio: original
+
+body_template: |
+  {year} {month_abbr} {day} {event_code} Day{day_num}
+
+  In Frame: @{coser_handle}
+
+hashtags_template:
+  - cosplay
+  - "{event_code_lower}"
+  - コスプレ
+
+fields:
+  year:
+    type: integer
+    example: 2026
+    required: true
+    description: 4-digit event year.
+  month_abbr:
+    type: string
+    example: "Aug."
+    required: true
+    description: English month abbreviation matching the post style (e.g., Jan., Feb., Aug., Dec.).
+  day:
+    type: integer
+    example: 23
+    required: true
+    description: Day of month (1-31).
+  event_code:
+    type: string
+    example: "FF47"
+    required: true
+    pattern: "^[A-Za-z]{1,8}[0-9]{1,4}$"
+    description: Event series + edition number (e.g., FF47, CWT68, PF41).
+  day_num:
+    type: integer
+    example: 3
+    required: true
+    description: Event day index (Day1, Day2, Day3...).
+  coser_handle:
+    type: string
+    example: "nozomi_cosp"
+    required: true
+    pattern: "^[A-Za-z0-9._]{1,30}$"
+    description: Target cosplayer Instagram handle without leading '@'.
+  extra_hashtags:
+    type: list[string]
+    default: []
+    required: false
+    description: Optional extra tags (character, series, etc.). Total tags must remain <= 30.
+  collaborator:
+    type: string
+    default: "yaru_tsukumo"
+    required: false
+    description: Optional IG Collab invite account (manual or UI step in Create dialog).
+  photo_tag_handle:
+    type: string
+    default: null
+    required: false
+    description: Optional handle to tag directly on the photo (separate from caption @mention).
+
+validation_rules:
+  - id: VAL-01_NO_UNRESOLVED_PLACEHOLDERS
+    rule: Final caption and hashtags must not contain '{' or '}' before calling social_stage_post.
+  - id: VAL-02_EVENT_HASHTAG_SYNC
+    rule: event_code in body (e.g., FF47 / CWT68) must match the lowercase event hashtag (#ff47 / #cwt68) derived automatically from event_code.
+  - id: VAL-03_EVENT_CALENDAR_AND_DAY
+    rule: Cross-check (year, month_abbr, day) against the real event schedule for event_code + Day{day_num} (and soft-check against photo EXIF DateTimeOriginal when available).
+  - id: VAL-04_MENTION_FORMAT_AND_EXISTENCE
+    rule: Validate coser_handle with validate_and_normalize_mention (^[A-Za-z0-9._]{1,30}$, no '..', no trailing '.'), verify profile existence via social_read('@<handle>'), and verify typeahead exact match during staging (check unresolved_mentions == []).
+  - id: VAL-05_HUMAN_APPROVAL_BEFORE_PUBLISH
+    rule: Always inspect the staged screenshot and verify resolved_mentions before calling social_publish_staged(confirm_token).
