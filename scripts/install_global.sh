@@ -100,6 +100,16 @@ social:
   action_delay_min_sec: 0.6
   action_delay_max_sec: 1.5
   screenshots_dir: "~/.local-agent-up/runtime/screenshots"
+
+scheduler:
+  enabled: true
+  default_mode: "local_queue"
+  default_timezone: "Asia/Taipei"
+  poll_interval_sec: 15
+  max_retries: 2
+  retry_backoff_sec: 30
+  queue_file: "~/.local-agent-up/runtime/schedule_queue.json"
+  pid_file: "~/.local-agent-up/runtime/scheduler.pid"
 EOF
   echo "    Wrote $GLOBAL_HOME/config.yaml"
 else
@@ -123,7 +133,8 @@ cat >"$GLOBAL_HOME/agy-local-settings.json" <<'EOF'
       "mcp(social_browser/browser_act)",
       "mcp(social_browser/browser_upload)",
       "mcp(social_browser/social_stage_post)",
-      "mcp(social_browser/social_publish_staged)"
+      "mcp(social_browser/social_publish_staged)",
+      "mcp(social_browser/social_schedule_manage)"
     ]
   },
   "customModelsConfig": {
@@ -225,6 +236,32 @@ echo "ERROR: Timed out waiting for Chrome CDP on port $CDP_PORT" >&2
 exit 1
 EOF
 
+cat >"$BIN_DIR/start_scheduler.sh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+
+GLOBAL_HOME="${LOCAL_AGENT_HOME:-$HOME/.local-agent-up}"
+LOGS_DIR="$GLOBAL_HOME/runtime/logs"
+PID_FILE="${SCHEDULER_PID_FILE:-$GLOBAL_HOME/runtime/scheduler.pid}"
+export LOCAL_AGENT_CONFIG="${LOCAL_AGENT_CONFIG:-$GLOBAL_HOME/config.yaml}"
+
+if [[ "${1:-}" == "--status" ]]; then
+  exec "$GLOBAL_HOME/venv/bin/python" -m src.scheduler.worker --status
+fi
+
+if [[ -f "$PID_FILE" ]]; then
+  EXISTING_PID="$(tr -d '[:space:]' < "$PID_FILE" || true)"
+  if [[ -n "$EXISTING_PID" ]] && kill -0 "$EXISTING_PID" 2>/dev/null; then
+    echo "Scheduler worker is already running (PID $EXISTING_PID)."
+    exit 0
+  fi
+fi
+
+mkdir -p "$LOGS_DIR" "$(dirname "$PID_FILE")"
+nohup "$GLOBAL_HOME/venv/bin/python" -m src.scheduler.worker >"$LOGS_DIR/scheduler.log" 2>&1 &
+echo "Started scheduler worker in background (log: $LOGS_DIR/scheduler.log)."
+EOF
+
 cat >"$BIN_DIR/agy-local" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -286,6 +323,7 @@ fi
 
 echo "==> [2/3] Checking dedicated Chrome CDP (port $CDP_PORT)..."
 "$BIN_DIR/start_chrome.sh"
+"$BIN_DIR/start_scheduler.sh" >/dev/null 2>&1 || true
 
 if [[ "$MODE" == "sdk" ]]; then
   echo "==> [3/3] Launching Antigravity SDK Local Agent (LocalOpenAIAgentConfig.lightweight)..."
@@ -315,11 +353,13 @@ echo "Launching agy cli connected to local Gemma 4 E4B (http://127.0.0.1:${BRIDG
 exec "$AGY_BIN" --settings "$GLOBAL_HOME/agy-local-settings.json" "$@"
 EOF
 
-chmod +x "$BIN_DIR/start_llama.sh" "$BIN_DIR/start_bridge.sh" "$BIN_DIR/start_chrome.sh" "$BIN_DIR/agy-local"
+chmod +x "$BIN_DIR/start_llama.sh" "$BIN_DIR/start_bridge.sh" "$BIN_DIR/start_chrome.sh" "$BIN_DIR/start_scheduler.sh" "$BIN_DIR/agy-local"
 
-echo "==> [5/5] Creating symlinks in $LOCAL_BIN ..."
+echo "==> [5/5] Creating symlinks & syncing global skill into $LOCAL_BIN ..."
 ln -sf "$BIN_DIR/agy-local" "$LOCAL_BIN/agy-local"
 ln -sf "$BIN_DIR/start_llama.sh" "$LOCAL_BIN/llama-local"
+mkdir -p "$HOME/.gemini/config/skills/social-browser"
+cp "$ROOT_DIR/.agents/skills/social-browser/SKILL.md" "$HOME/.gemini/config/skills/social-browser/SKILL.md"
 
 echo "Global installation complete!"
 echo "  Runtime home : $GLOBAL_HOME"
