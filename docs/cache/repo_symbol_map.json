@@ -1,0 +1,951 @@
+{
+  "schema_version": "1.0",
+  "updated_at": "2026-12-16T01:07:53+00:00",
+  "files": {
+    "src/__init__.py": {
+      "sha256": "sha256:e00ff234c235bc51437125151617a551cd0e57cbf2ff842591d542795494b68e",
+      "symbols": []
+    },
+    "src/agent_core.py": {
+      "sha256": "sha256:c13ae7b31ae63e408d2602cbfd7b5bec4fb3fd9880ef3995f3d4837b0e6a974e",
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "build_local_agent_config",
+          "signature": "def build_local_agent_config(cfg: AppConfig | None=None) -> LocalOpenAIAgentConfig",
+          "lines": [
+            33,
+            50
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "run_prompt",
+          "signature": "def run_prompt(prompt: str) -> str",
+          "lines": [
+            53,
+            62
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "interactive_repl",
+          "signature": "def interactive_repl() -> None",
+          "lines": [
+            65,
+            83
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "main",
+          "signature": "def main() -> None",
+          "lines": [
+            86,
+            90
+          ],
+          "doc_head": ""
+        }
+      ]
+    },
+    "src/browser/__init__.py": {
+      "sha256": "sha256:dd9856ccc3a0f69fc63262c4c33b6546b5de4b7deb85ac18c99fe9e425b71e1e",
+      "symbols": []
+    },
+    "src/browser/cdp_controller.py": {
+      "sha256": "sha256:95a801b97b509f6630591946089210b76376ddbe9dc1d3689c83a1b3bef08303",
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "ChromeCDPController",
+          "methods": [
+            "__init__",
+            "is_cdp_reachable",
+            "connect",
+            "close",
+            "navigate",
+            "snapshot",
+            "act",
+            "upload_files",
+            "screenshot",
+            "analyze_image_with_llama"
+          ],
+          "lines": [
+            102,
+            307
+          ],
+          "doc_head": "Manages a Playwright CDP connection to an existing persistent Google Chrome instance."
+        }
+      ]
+    },
+    "src/browser/guards.py": {
+      "sha256": "sha256:b5158fa19d71add640eddda5583686127a4b55b4cdd452ef3274e74a869d3fe5",
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "GuardError",
+          "methods": [],
+          "lines": [
+            16,
+            17
+          ],
+          "doc_head": "Raised when a browser or social media safety guardrail blocks an action."
+        },
+        {
+          "kind": "class",
+          "name": "DomainGuard",
+          "methods": [
+            "__init__",
+            "validate_url"
+          ],
+          "lines": [
+            20,
+            42
+          ],
+          "doc_head": "Enforces an allowlist of safe HTTP(S) domains for browser navigation."
+        },
+        {
+          "kind": "class",
+          "name": "MediaGuard",
+          "methods": [
+            "__init__",
+            "validate_media_paths"
+          ],
+          "lines": [
+            45,
+            96
+          ],
+          "doc_head": "Validates media files before injecting them into a browser file input."
+        },
+        {
+          "kind": "class",
+          "name": "StagedPost",
+          "methods": [
+            "is_expired"
+          ],
+          "lines": [
+            100,
+            111
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "class",
+          "name": "PublishApprovalStore",
+          "methods": [
+            "__init__",
+            "register",
+            "consume",
+            "peek",
+            "_prune_expired"
+          ],
+          "lines": [
+            114,
+            158
+          ],
+          "doc_head": "Tracks staged posts awaiting explicit human confirmation before publishing."
+        },
+        {
+          "kind": "function",
+          "name": "human_jitter",
+          "signature": "def human_jitter(min_sec: float=0.6, max_sec: float=1.5) -> None",
+          "lines": [
+            161,
+            163
+          ],
+          "doc_head": "Adds a small human-like delay between UI actions."
+        }
+      ]
+    },
+    "src/config.py": {
+      "sha256": "sha256:064ff3a524b0761ec62c836e8a753da725c9bdc8273151181d1b76d6dacac31a",
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "LlamaConfig",
+          "methods": [
+            "base_url"
+          ],
+          "lines": [
+            18,
+            34
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "class",
+          "name": "BridgeConfig",
+          "methods": [],
+          "lines": [
+            37,
+            57
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "class",
+          "name": "ViewportConfig",
+          "methods": [],
+          "lines": [
+            60,
+            62
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "class",
+          "name": "BrowserConfig",
+          "methods": [
+            "cdp_url",
+            "resolved_profile_dir"
+          ],
+          "lines": [
+            65,
+            92
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "class",
+          "name": "SocialConfig",
+          "methods": [
+            "resolved_media_inbox",
+            "resolved_screenshots_dir"
+          ],
+          "lines": [
+            95,
+            113
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "class",
+          "name": "AppConfig",
+          "methods": [],
+          "lines": [
+            116,
+            120
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "load_config",
+          "signature": "def load_config(path: Path | str | None=None) -> AppConfig",
+          "lines": [
+            123,
+            139
+          ],
+          "doc_head": ""
+        }
+      ]
+    },
+    "src/gemini_bridge.py": {
+      "sha256": "sha256:6444b42fac5b384c8c02dda091649b36e9e8ed9b219dfa00f3a7a48b62b98a74",
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "normalize_schema",
+          "signature": "def normalize_schema(schema: Any) -> Any",
+          "lines": [
+            43,
+            64
+          ],
+          "doc_head": "Recursively converts Gemini UPPERCASE OpenAPI types to standard JSON Schema lowercase."
+        },
+        {
+          "kind": "function",
+          "name": "extract_system_text",
+          "signature": "def extract_system_text(body: dict[str, Any], cfg: AppConfig) -> str | None",
+          "lines": [
+            67,
+            88
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "convert_tools",
+          "signature": "def convert_tools(body: dict[str, Any], cfg: AppConfig) -> list[dict[str, Any]]",
+          "lines": [
+            91,
+            134
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "convert_contents_to_messages",
+          "signature": "def convert_contents_to_messages(body: dict[str, Any], cfg: AppConfig) -> list[dict[str, Any]]",
+          "lines": [
+            137,
+            229
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "build_openai_payload",
+          "signature": "def build_openai_payload(body: dict[str, Any], cfg: AppConfig, stream: bool) -> dict[str, Any]",
+          "lines": [
+            232,
+            257
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_safe_parse_args",
+          "signature": "def _safe_parse_args(raw_args: str) -> dict[str, Any]",
+          "lines": [
+            260,
+            267
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "openai_response_to_gemini",
+          "signature": "def openai_response_to_gemini(data: dict[str, Any]) -> dict[str, Any]",
+          "lines": [
+            270,
+            312
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "create_app",
+          "signature": "def create_app(cfg: AppConfig | None=None) -> FastAPI",
+          "lines": [
+            315,
+            495
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "main",
+          "signature": "def main() -> None",
+          "lines": [
+            498,
+            501
+          ],
+          "doc_head": ""
+        }
+      ]
+    },
+    "src/mcp_social_server.py": {
+      "sha256": "sha256:5c88c9fa324e95331e712b55667cc4b954255d11a6d149891980157d119905cd",
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "_get_adapter",
+          "signature": "def _get_adapter(platform: str) -> SocialPlatformAdapter",
+          "lines": [
+            30,
+            35
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_json_reply",
+          "signature": "def _json_reply(payload: dict[str, Any]) -> str",
+          "lines": [
+            38,
+            39
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "browser_open",
+          "signature": "def browser_open(url: str) -> str",
+          "lines": [
+            43,
+            49
+          ],
+          "doc_head": "Open an allowed HTTP(S) URL in the persistent Chrome browser."
+        },
+        {
+          "kind": "function",
+          "name": "browser_snapshot",
+          "signature": "def browser_snapshot(max_nodes: int=120) -> str",
+          "lines": [
+            53,
+            65
+          ],
+          "doc_head": "Capture a compact interactive element list ([uid] role \"label\") for the active tab."
+        },
+        {
+          "kind": "function",
+          "name": "browser_act",
+          "signature": "def browser_act(action: str, uid: str | None=None, text: str | None=None) -> str",
+          "lines": [
+            69,
+            75
+          ],
+          "doc_head": "Interact with the page. action: click | type | scroll_down | scroll_up | press."
+        },
+        {
+          "kind": "function",
+          "name": "browser_upload",
+          "signature": "def browser_upload(file_paths: list[str], uid: str | None=None) -> str",
+          "lines": [
+            79,
+            85
+          ],
+          "doc_head": "Upload validated media file(s) from media_inbox/ into a file input on the page."
+        },
+        {
+          "kind": "function",
+          "name": "browser_screenshot",
+          "signature": "def browser_screenshot(analyze_prompt: str | None=None, local_image_path: str | None=None) -> str",
+          "lines": [
+            89,
+            110
+          ],
+          "doc_head": "Take a browser screenshot (or inspect a local image in media_inbox/) optionally using local Gemma 4 E4B vision."
+        },
+        {
+          "kind": "function",
+          "name": "social_read",
+          "signature": "def social_read(target: str='feed', limit: int=5, platform: str='instagram') -> str",
+          "lines": [
+            114,
+            126
+          ],
+          "doc_head": "Read social media state. target: 'session' (check login), 'feed', '@username', or a full post URL."
+        },
+        {
+          "kind": "function",
+          "name": "social_stage_post",
+          "signature": "def social_stage_post(media_paths: list[str], caption: str, aspect_ratio: str='original', alt_text: str | None=None, location: str | None=None, platform: str='instagram') -> str",
+          "lines": [
+            130,
+            150
+          ],
+          "doc_head": "Upload media from media_inbox/, set aspect_ratio (original|1:1|4:5|16:9), fill caption, and STOP before Share to return preview screenshot + confirm_token."
+        },
+        {
+          "kind": "function",
+          "name": "social_publish_staged",
+          "signature": "def social_publish_staged(confirm_token: str, platform: str='instagram') -> str",
+          "lines": [
+            154,
+            164
+          ],
+          "doc_head": "Click the final Share/Publish button for a previously staged post using confirm_token after user confirmation."
+        },
+        {
+          "kind": "function",
+          "name": "main",
+          "signature": "def main() -> None",
+          "lines": [
+            167,
+            168
+          ],
+          "doc_head": ""
+        }
+      ]
+    },
+    "src/platforms/__init__.py": {
+      "sha256": "sha256:bad8fc9ffb72ddb2197ba029b999979979df69031aff998c42493a41989c3002",
+      "symbols": []
+    },
+    "src/platforms/base.py": {
+      "sha256": "sha256:48441b85108e0eecc3502dec53df6d6e00c166b2c40ce43841aa96dd6909f471",
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "SocialPlatformAdapter",
+          "methods": [
+            "check_session",
+            "read_content",
+            "stage_post",
+            "publish_staged"
+          ],
+          "lines": [
+            9,
+            35
+          ],
+          "doc_head": "Unified interface so new platforms (Threads, X, etc.) plug in cleanly."
+        }
+      ]
+    },
+    "src/platforms/instagram.py": {
+      "sha256": "sha256:c8fb1f7200ad259a58567de4749b2064dc1d68324c31ce21cbe432092bd6620d",
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "_find_first_visible",
+          "signature": "def _find_first_visible(root: Page | Locator, selectors: list[str], timeout_ms: int=4000) -> Locator | None",
+          "lines": [
+            29,
+            45
+          ],
+          "doc_head": "Returns the first visible locator matching any selector in order."
+        },
+        {
+          "kind": "function",
+          "name": "_button_selectors",
+          "signature": "def _button_selectors(labels: list[str]) -> list[str]",
+          "lines": [
+            48,
+            56
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "class",
+          "name": "InstagramWebAdapter",
+          "methods": [
+            "__init__",
+            "check_session",
+            "read_content",
+            "stage_post",
+            "publish_staged"
+          ],
+          "lines": [
+            59,
+            423
+          ],
+          "doc_head": "Drives Instagram Web reliably using CDP + bilingual selectors + human-in-the-loop publishing."
+        }
+      ]
+    },
+    "tools/__init__.py": {
+      "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "symbols": []
+    },
+    "tools/defect_logger.py": {
+      "sha256": "sha256:ca34e1b788b0bfd4fb95c86f6ec9c547c7dd01dedb083e9609937856bf107933",
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "utc_now_iso",
+          "signature": "def utc_now_iso() -> str",
+          "lines": [
+            25,
+            26
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "today_yyyymmdd",
+          "signature": "def today_yyyymmdd() -> str",
+          "lines": [
+            29,
+            30
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "class",
+          "name": "DefectRecord",
+          "methods": [
+            "dedup_key"
+          ],
+          "lines": [
+            34,
+            63
+          ],
+          "doc_head": "結構化瑕疵工單資料模型 (對應規範 7.2 JSONL Schema)。"
+        },
+        {
+          "kind": "class",
+          "name": "DefectLogger",
+          "methods": [
+            "__init__",
+            "extract_diagnostic_snippet",
+            "load_all",
+            "save_all",
+            "_next_ticket_id",
+            "record_defects",
+            "render_markdown_tickets"
+          ],
+          "lines": [
+            66,
+            221
+          ],
+          "doc_head": "管理 `.scratch/logs/defects.jsonl` 之讀寫、查重、狀態更新與 Markdown 渲染。"
+        }
+      ]
+    },
+    "tools/router.py": {
+      "sha256": "sha256:06761db555861ee7eae65c54fe9516092818f0126b969d50aadc81533f514a33",
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "RouterExitCode",
+          "methods": [],
+          "lines": [
+            34,
+            47
+          ],
+          "doc_head": "Router 標準 Exit Code 定義（供 CI 或上層 Orchestrator 判讀）。"
+        },
+        {
+          "kind": "class",
+          "name": "WorkspacePaths",
+          "methods": [
+            "__post_init__",
+            "ensure_dirs"
+          ],
+          "lines": [
+            214,
+            283
+          ],
+          "doc_head": "工作區標準目錄與檔案路徑映射。"
+        },
+        {
+          "kind": "function",
+          "name": "utc_now_iso",
+          "signature": "def utc_now_iso() -> str",
+          "lines": [
+            290,
+            291
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "normalize_full_auto_usage",
+          "signature": "def normalize_full_auto_usage(raw: dict[str, Any] | None) -> dict[str, Any]",
+          "lines": [
+            294,
+            315
+          ],
+          "doc_head": "正規化 `full_auto_usage` 計數欄位："
+        },
+        {
+          "kind": "function",
+          "name": "estimate_tokens",
+          "signature": "def estimate_tokens(text: str) -> int",
+          "lines": [
+            318,
+            328
+          ],
+          "doc_head": "確定性輕量 Token 估算器（無須外部 tokenizer 依賴）："
+        },
+        {
+          "kind": "function",
+          "name": "sha256_file",
+          "signature": "def sha256_file(path: Path) -> str",
+          "lines": [
+            331,
+            339
+          ],
+          "doc_head": "計算檔案之 SHA-256 雜湊值；若檔案不存在則回傳 'MISSING'。"
+        },
+        {
+          "kind": "function",
+          "name": "run_git",
+          "signature": "def run_git(root: Path, args: list[str], check: bool=True) -> subprocess.CompletedProcess[str]",
+          "lines": [
+            342,
+            350
+          ],
+          "doc_head": "於指定目錄執行 Git 子程序。"
+        },
+        {
+          "kind": "function",
+          "name": "get_git_tree_hash",
+          "signature": "def get_git_tree_hash(root: Path, ref: str='HEAD') -> str",
+          "lines": [
+            353,
+            358
+          ],
+          "doc_head": "取得指定 Git Ref 之 Tree Hash（用於 C3 增量快取鍵）。"
+        },
+        {
+          "kind": "function",
+          "name": "read_json",
+          "signature": "def read_json(path: Path, default: Any=None) -> Any",
+          "lines": [
+            361,
+            365
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "write_json",
+          "signature": "def write_json(path: Path, data: Any) -> None",
+          "lines": [
+            368,
+            372
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_deep_merge_dicts",
+          "signature": "def _deep_merge_dicts(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]",
+          "lines": [
+            375,
+            383
+          ],
+          "doc_head": "將解析自設定檔的鍵值遞迴合併至預設字典，保留缺漏鍵的預設值。"
+        },
+        {
+          "kind": "function",
+          "name": "_parse_scalar_or_list",
+          "signature": "def _parse_scalar_or_list(val: str) -> Any",
+          "lines": [
+            386,
+            398
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "load_yaml_or_json",
+          "signature": "def load_yaml_or_json(path: Path, default: dict[str, Any]) -> dict[str, Any]",
+          "lines": [
+            401,
+            438
+          ],
+          "doc_head": "載入 `gates.yml`（支援 JSON、PyYAML 或內建輕量縮排 YAML 解析器），並補齊預設值。"
+        },
+        {
+          "kind": "class",
+          "name": "CacheManager",
+          "methods": [
+            "__init__",
+            "compute_current_hashes",
+            "sync_caches",
+            "_build_spec_slices",
+            "get_task_spec_slice",
+            "get_review_spec_slices",
+            "_update_repo_symbol_map_incrementally",
+            "_extract_python_ast_symbols",
+            "_format_repo_map_within_budget",
+            "build_c1_aligned_prompt",
+            "compute_task_memo_key",
+            "lookup_task_memo",
+            "save_task_memo",
+            "invalidate_on_spec_rollback"
+          ],
+          "lines": [
+            445,
+            918
+          ],
+          "doc_head": "實作第 5 節「四層級上下文與 Token 快取機制」："
+        },
+        {
+          "kind": "class",
+          "name": "WorktreeManager",
+          "methods": [
+            "__init__",
+            "create_worktree",
+            "default_forbidden_for_role",
+            "verify_scope_boundary",
+            "merge_worktree_or_spawn_fixer",
+            "cleanup_worktree",
+            "cleanup_all_worktrees"
+          ],
+          "lines": [
+            925,
+            1073
+          ],
+          "doc_head": "實作第 4 節「平行 Git Worktree 調度與專屬 Merge Fixer 機制」："
+        },
+        {
+          "kind": "class",
+          "name": "CheckpointManager",
+          "methods": [
+            "__init__",
+            "load_ledger",
+            "save_ledger",
+            "has_checkpoint",
+            "resolve_checkpoint_ref",
+            "_get_head_sha",
+            "create_checkpoint",
+            "list_checkpoints",
+            "_load_full_auto_limits",
+            "halt_on_budget_exceeded",
+            "rollback_to_checkpoint",
+            "_perform_git_and_snapshot_restore",
+            "_write_auto_halt_report"
+          ],
+          "lines": [
+            1080,
+            1472
+          ],
+          "doc_head": "管理 Full Auto Mode 之不可變恢復點（CP-0 ~ CP-5）："
+        },
+        {
+          "kind": "class",
+          "name": "HybridRouter",
+          "methods": [
+            "__init__",
+            "load_full_auto_config",
+            "_resolve_execution_mode",
+            "init_workspace",
+            "_missing_stage_checkpoints",
+            "_checkpoint_block_message",
+            "_consume_full_auto_budget",
+            "finalize_full_auto_delivery",
+            "get_next_parallel_batch",
+            "_build_delta_retry_context",
+            "prepare_task_dispatch",
+            "_resolve_review_diff_base",
+            "_collect_incremental_file_diffs",
+            "_build_review_batch_suggestions",
+            "prepare_review",
+            "collect_task_result",
+            "route_gate_exit_code",
+            "compile_stage_digest"
+          ],
+          "lines": [
+            1479,
+            2797
+          ],
+          "doc_head": "L2 Hybrid Router 核心狀態機與協調器。"
+        },
+        {
+          "kind": "function",
+          "name": "build_arg_parser",
+          "signature": "def build_arg_parser() -> argparse.ArgumentParser",
+          "lines": [
+            2804,
+            2900
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "main",
+          "signature": "def main(argv: list[str] | None=None) -> int",
+          "lines": [
+            2903,
+            2972
+          ],
+          "doc_head": ""
+        }
+      ]
+    },
+    "tools/run_stage3b.py": {
+      "sha256": "sha256:42c3a3e41a58c3572b1ed525b86f8c47e26fa3ce74803361ae1d941681d6b339",
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "Stage3BExitCode",
+          "methods": [],
+          "lines": [
+            40,
+            48
+          ],
+          "doc_head": "階段 3B 標準 Exit Code。"
+        },
+        {
+          "kind": "class",
+          "name": "Stage3BRunner",
+          "methods": [
+            "__init__",
+            "load_gates",
+            "load_state",
+            "reset_counters",
+            "record_spec_defect",
+            "_run_test_command",
+            "_parse_unittest_outcomes",
+            "_check_coverage",
+            "_check_ec_mapping",
+            "_compute_src_digest",
+            "_prepare_review_request",
+            "_evaluate_independent_review",
+            "execute",
+            "_write_test_report"
+          ],
+          "lines": [
+            89,
+            627
+          ],
+          "doc_head": "階段 3B 確定性多輪測試與獨立審查執行器。"
+        },
+        {
+          "kind": "function",
+          "name": "build_arg_parser",
+          "signature": "def build_arg_parser() -> argparse.ArgumentParser",
+          "lines": [
+            630,
+            637
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "main",
+          "signature": "def main(argv: list[str] | None=None) -> int",
+          "lines": [
+            640,
+            656
+          ],
+          "doc_head": ""
+        }
+      ]
+    },
+    "tools/run_stage4.py": {
+      "sha256": "sha256:365c0dbde8333ea5e3ceff3f462970fe0bda56cea91c41b41e8a6b8e9435698d",
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "Stage4ExitCode",
+          "methods": [],
+          "lines": [
+            42,
+            47
+          ],
+          "doc_head": "階段 4 標準 Exit Code。"
+        },
+        {
+          "kind": "class",
+          "name": "Stage4SecurityScanner",
+          "methods": [
+            "__init__",
+            "load_stage4_gates",
+            "load_and_validate_allowlist",
+            "_parse_simple_allowlist_yaml",
+            "scan_secrets",
+            "scan_sast",
+            "scan_sca",
+            "scan_least_privilege_config",
+            "execute",
+            "_write_security_report"
+          ],
+          "lines": [
+            69,
+            478
+          ],
+          "doc_head": "階段 4 確定性資安掃描與豁免檢核器。"
+        },
+        {
+          "kind": "function",
+          "name": "build_arg_parser",
+          "signature": "def build_arg_parser() -> argparse.ArgumentParser",
+          "lines": [
+            481,
+            485
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "main",
+          "signature": "def main(argv: list[str] | None=None) -> int",
+          "lines": [
+            488,
+            493
+          ],
+          "doc_head": ""
+        }
+      ]
+    }
+  }
+}

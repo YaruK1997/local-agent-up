@@ -1,0 +1,31 @@
+{
+  "schema_version": "2.0.0",
+  "execution_mode": "FULL_AUTO",
+  "goal_command_active": true,
+  "current_stage": "STAGE_1",
+  "updated_at": "2026-12-16T01:08:00+00:00",
+  "human_gates": {
+    "stage1_spec_dag_approved": false,
+    "stage2_impl_review_approved": false
+  },
+  "task_states": {},
+  "task_attempts": {},
+  "full_auto_usage": {
+    "budget_scope": "router_dispatch_payload_estimate_only",
+    "estimated_dispatch_input_tokens": 21519,
+    "cumulative_input_tokens": 21519,
+    "worker_dispatches": 4,
+    "task_dispatches": 0,
+    "review_dispatches": 4,
+    "merge_fixer_dispatches": 0
+  },
+  "stage3b_counters": {
+    "total_repair_loops": 0,
+    "spec_defect_count": 0,
+    "defect_retries": {},
+    "escalated_defects": []
+  },
+  "stage4_counters": {
+    "vuln_retries": {}
+  }
+}
