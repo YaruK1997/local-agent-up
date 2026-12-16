@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "updated_at": "2026-12-16T10:39:47+00:00",
+  "updated_at": "2026-12-16T10:49:52+00:00",
   "files": {
     "src/__init__.py": {
       "sha256": "sha256:e00ff234c235bc51437125151617a551cd0e57cbf2ff842591d542795494b68e",
@@ -161,7 +161,7 @@
       ]
     },
     "src/config.py": {
-      "sha256": "sha256:88e9b29c18419415943f1683f867e486b4d93439639a98bb3efc07259340eea0",
+      "sha256": "sha256:970cecf45bdde8248234ffdda04b6a184a67ea68d9ae3a785232c8f8d927f925",
       "symbols": [
         {
           "kind": "class",
@@ -237,11 +237,26 @@
         },
         {
           "kind": "class",
+          "name": "VerificationConfig",
+          "methods": [
+            "_resolve_path",
+            "resolved_templates_dir",
+            "resolved_events_calendar_path",
+            "resolved_known_handles_path"
+          ],
+          "lines": [
+            137,
+            172
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "class",
           "name": "AppConfig",
           "methods": [],
           "lines": [
-            137,
-            142
+            175,
+            181
           ],
           "doc_head": ""
         },
@@ -250,8 +265,8 @@
           "name": "load_config",
           "signature": "def load_config(path: Path | str | None=None) -> AppConfig",
           "lines": [
-            145,
-            161
+            184,
+            200
           ],
           "doc_head": ""
         }
@@ -353,15 +368,15 @@
       ]
     },
     "src/mcp_social_server.py": {
-      "sha256": "sha256:14d22c6fa873f67fc5d8fe5a04a44b05db63d68a335c5b745264a6726d73359a",
+      "sha256": "sha256:5b60116d371aebe2b5d63e81da9743ae19e5565ce07dcf4c7a57768862f0b557",
       "symbols": [
         {
           "kind": "function",
           "name": "_get_adapter",
           "signature": "def _get_adapter(platform: str) -> SocialPlatformAdapter",
           "lines": [
-            37,
-            42
+            40,
+            45
           ],
           "doc_head": ""
         },
@@ -370,8 +385,8 @@
           "name": "_json_reply",
           "signature": "def _json_reply(payload: dict[str, Any]) -> str",
           "lines": [
-            45,
-            46
+            48,
+            49
           ],
           "doc_head": ""
         },
@@ -380,8 +395,8 @@
           "name": "_generate_local_schedule_preview",
           "signature": "def _generate_local_schedule_preview(media_path: Path, out_dir: Path) -> Path",
           "lines": [
-            49,
-            68
+            52,
+            71
           ],
           "doc_head": "Create a PNG thumbnail preview for an image, or copy non-image media as fallback."
         },
@@ -390,8 +405,8 @@
           "name": "_serialize_job",
           "signature": "def _serialize_job(job: ScheduleJob) -> dict[str, Any]",
           "lines": [
-            71,
-            76
+            74,
+            79
           ],
           "doc_head": "Serialize a ScheduleJob while masking any active single-use confirm_token."
         },
@@ -400,8 +415,8 @@
           "name": "browser_open",
           "signature": "def browser_open(url: str) -> str",
           "lines": [
-            80,
-            86
+            83,
+            89
           ],
           "doc_head": "Open an allowed HTTP(S) URL in the persistent Chrome browser."
         },
@@ -410,8 +425,8 @@
           "name": "browser_snapshot",
           "signature": "def browser_snapshot(max_nodes: int=120) -> str",
           "lines": [
-            90,
-            102
+            93,
+            105
           ],
           "doc_head": "Capture a compact interactive element list ([uid] role \"label\") for the active tab."
         },
@@ -420,8 +435,8 @@
           "name": "browser_act",
           "signature": "def browser_act(action: str, uid: str | None=None, text: str | None=None) -> str",
           "lines": [
-            106,
-            112
+            109,
+            115
           ],
           "doc_head": "Interact with the page. action: click | type | scroll_down | scroll_up | press."
         },
@@ -430,8 +445,8 @@
           "name": "browser_upload",
           "signature": "def browser_upload(file_paths: list[str], uid: str | None=None) -> str",
           "lines": [
-            116,
-            122
+            119,
+            125
           ],
           "doc_head": "Upload validated media file(s) from media_inbox/ into a file input on the page."
         },
@@ -440,8 +455,8 @@
           "name": "browser_screenshot",
           "signature": "def browser_screenshot(analyze_prompt: str | None=None, local_image_path: str | None=None) -> str",
           "lines": [
-            126,
-            147
+            129,
+            150
           ],
           "doc_head": "Take a browser screenshot (or inspect a local image in media_inbox/) optionally using local Gemma 4 E4B vision."
         },
@@ -450,28 +465,28 @@
           "name": "social_read",
           "signature": "def social_read(target: str='feed', limit: int=5, platform: str='instagram') -> str",
           "lines": [
-            151,
-            163
+            154,
+            166
           ],
           "doc_head": "Read social media state. target: 'session' (check login), 'feed', '@username', or a full post URL."
         },
         {
           "kind": "function",
           "name": "social_stage_post",
-          "signature": "def social_stage_post(media_paths: list[str], caption: str, aspect_ratio: str='original', alt_text: str | None=None, location: str | None=None, platform: str='instagram', hashtags: list[str] | None=None, hashtag_placement: str='block', mentions: list[str] | None=None, mention_mode: str='typeahead', schedule_at: str | None=None, schedule_mode: str='local_queue') -> str",
+          "signature": "def social_stage_post(media_paths: list[str], caption: str='', aspect_ratio: str='original', alt_text: str | None=None, location: str | None=None, platform: str='instagram', hashtags: list[str] | None=None, hashtag_placement: str='block', mentions: list[str] | None=None, mention_mode: str='typeahead', schedule_at: str | None=None, schedule_mode: str='local_queue', template_id: str | None=None, template_vars: dict[str, Any] | None=None, collaborator: str | None=None, verify_before_stage: bool=True) -> str",
           "lines": [
-            167,
-            255
+            170,
+            370
           ],
-          "doc_head": "Stage a post with media from media_inbox/, hashtags, @mentions, and optional schedule_at (local_queue or ig_native). Returns preview screenshot and confirm_token before publishing."
+          "doc_head": "Stage a post (or template_id) with media_inbox/ files, hashtags, @mentions, optional collaborator, pre-stage verify, and schedule_at. Returns verification_report, screenshot, and confirm_token."
         },
         {
           "kind": "function",
           "name": "social_publish_staged",
           "signature": "def social_publish_staged(confirm_token: str, platform: str='instagram') -> str",
           "lines": [
-            259,
-            287
+            374,
+            402
           ],
           "doc_head": "Confirm and publish or schedule a previously staged post using confirm_token after user approval."
         },
@@ -480,8 +495,8 @@
           "name": "social_schedule_manage",
           "signature": "def social_schedule_manage(action: str='list', job_id: str | None=None) -> str",
           "lines": [
-            291,
-            358
+            406,
+            473
           ],
           "doc_head": "Manage local scheduled posts. action: 'list' | 'status' | 'cancel' | 'retry'; pass job_id for status, cancel, or retry."
         },
@@ -490,8 +505,8 @@
           "name": "main",
           "signature": "def main() -> None",
           "lines": [
-            361,
-            362
+            476,
+            477
           ],
           "doc_head": ""
         }
@@ -502,7 +517,7 @@
       "symbols": []
     },
     "src/platforms/base.py": {
-      "sha256": "sha256:93c0b6dd01b69798fad7472e5c425a30244e8beb9573843e966e51597e844a59",
+      "sha256": "sha256:c7fcdb2b2f1da94a36d620db1b7ab3f7e0947b495b3c37acdf7c426406f66271",
       "symbols": [
         {
           "kind": "class",
@@ -515,22 +530,22 @@
           ],
           "lines": [
             9,
-            41
+            42
           ],
           "doc_head": "Unified interface so new platforms (Threads, X, etc.) plug in cleanly."
         }
       ]
     },
     "src/platforms/instagram.py": {
-      "sha256": "sha256:2cc22ae73b9db6b0b3557e53f1272abde958c6cc1fbd312179f84762154c6110",
+      "sha256": "sha256:25789fa54ac3ae7fba7d84c350d740d16bed21ff90860428a13146442e507004",
       "symbols": [
         {
           "kind": "function",
           "name": "_find_first_visible",
           "signature": "def _find_first_visible(root: Page | Locator, selectors: list[str], timeout_ms: int=4000) -> Locator | None",
           "lines": [
-            61,
-            77
+            112,
+            128
           ],
           "doc_head": "Returns the first visible locator matching any selector in order."
         },
@@ -539,8 +554,8 @@
           "name": "_button_selectors",
           "signature": "def _button_selectors(labels: list[str]) -> list[str]",
           "lines": [
-            80,
-            88
+            131,
+            139
           ],
           "doc_head": ""
         },
@@ -549,8 +564,8 @@
           "name": "_exact_button_selectors",
           "signature": "def _exact_button_selectors(labels: list[str]) -> list[str]",
           "lines": [
-            91,
-            98
+            142,
+            149
           ],
           "doc_head": ""
         },
@@ -559,8 +574,8 @@
           "name": "_option_matches_handle",
           "signature": "def _option_matches_handle(raw_text: str, target_handle: str) -> bool",
           "lines": [
-            101,
-            111
+            152,
+            162
           ],
           "doc_head": "Return True iff option text contains an exact case-insensitive match for @handle."
         },
@@ -574,12 +589,13 @@
             "_find_matching_mention_option",
             "_type_caption_with_mentions",
             "_configure_ig_native_schedule",
+            "_configure_collaborator",
             "stage_post",
             "publish_staged"
           ],
           "lines": [
-            114,
-            782
+            165,
+            1036
           ],
           "doc_head": "Drives Instagram Web reliably using CDP + bilingual selectors + human-in-the-loop publishing."
         }
@@ -590,7 +606,7 @@
       "symbols": []
     },
     "src/scheduler/models.py": {
-      "sha256": "sha256:66a1f45fe91f100dc05beb5c54c61cf457b6da721f7f3d5bc68ebb86380d9a86",
+      "sha256": "sha256:dd288eafb43eabd8b94b8e1a99d7b5df0872c10d86f4ef243f67abfd5e77f859",
       "symbols": [
         {
           "kind": "class",
@@ -608,7 +624,7 @@
           "methods": [],
           "lines": [
             31,
-            56
+            58
           ],
           "doc_head": "Serializable schema for a scheduled post stored in the queue."
         },
@@ -617,8 +633,8 @@
           "name": "_get_zoneinfo",
           "signature": "def _get_zoneinfo(tz_name: str) -> ZoneInfo",
           "lines": [
-            59,
-            63
+            61,
+            65
           ],
           "doc_head": ""
         },
@@ -627,8 +643,8 @@
           "name": "parse_iso_datetime",
           "signature": "def parse_iso_datetime(schedule_at: str, default_timezone: str='Asia/Taipei') -> datetime",
           "lines": [
-            66,
-            89
+            68,
+            91
           ],
           "doc_head": "Parse an ISO-8601 timestamp string into a timezone-aware datetime."
         },
@@ -637,15 +653,15 @@
           "name": "parse_schedule_time",
           "signature": "def parse_schedule_time(schedule_at: str, default_timezone: str='Asia/Taipei', now: datetime | None=None, mode: ScheduleMode='local_queue') -> datetime",
           "lines": [
-            92,
-            122
+            94,
+            124
           ],
           "doc_head": "Validate and parse a future schedule timestamp according to the schedule mode."
         }
       ]
     },
     "src/scheduler/store.py": {
-      "sha256": "sha256:2fbfbd9821f9d8c16ad39ceb8f205b2f95903c796aaa23e7fe238e555f1a8bf6",
+      "sha256": "sha256:672a4dad9677ec389203c6e6047a5997ed68e839644e1135cf36d1978c9a57e6",
       "symbols": [
         {
           "kind": "function",
@@ -679,14 +695,14 @@
           ],
           "lines": [
             35,
-            322
+            328
           ],
           "doc_head": "Persistent schedule job store backed by an flock-guarded atomic JSON file."
         }
       ]
     },
     "src/scheduler/worker.py": {
-      "sha256": "sha256:7103878d0ac40b36e52a8d5e2dda745679517191bd6c0f2795cce9eb81bee630",
+      "sha256": "sha256:dbd01ca2aa6b60cdc4853fcbdcb4e1e6f0cc8d0567a647fb22a27c15f08a7ff8",
       "symbols": [
         {
           "kind": "class",
@@ -703,7 +719,7 @@
           ],
           "lines": [
             32,
-            258
+            260
           ],
           "doc_head": "Polls ScheduleStore for due SCHEDULED jobs and publishes them safely via an adapter."
         },
@@ -712,8 +728,8 @@
           "name": "_is_pid_running",
           "signature": "def _is_pid_running(pid: int) -> bool",
           "lines": [
-            261,
-            272
+            263,
+            274
           ],
           "doc_head": ""
         },
@@ -722,8 +738,8 @@
           "name": "get_worker_status",
           "signature": "def get_worker_status(cfg: AppConfig) -> dict[str, Any]",
           "lines": [
-            275,
-            317
+            277,
+            319
           ],
           "doc_head": "Return scheduler worker process liveness, queue permissions, and job counts."
         },
@@ -732,8 +748,8 @@
           "name": "_run_cli_async",
           "signature": "def _run_cli_async(cfg: AppConfig, *, once: bool) -> int",
           "lines": [
-            320,
-            343
+            322,
+            345
           ],
           "doc_head": ""
         },
@@ -742,15 +758,15 @@
           "name": "main",
           "signature": "def main(argv: list[str] | None=None) -> int",
           "lines": [
-            346,
-            376
+            348,
+            378
           ],
           "doc_head": "CLI entrypoint for the local scheduler worker (--once, --status, or daemon)."
         }
       ]
     },
     "src/social/__init__.py": {
-      "sha256": "sha256:ea4403c71ef84cc8f0db9c7b7d684da4f91c67f86a354bed38031a944545fc67",
+      "sha256": "sha256:9c83ac8d3b76aafdfc9e41b1e596c46ea8797c745a133a0bfcb66de0d922591b",
       "symbols": []
     },
     "src/social/caption_builder.py": {
@@ -845,6 +861,289 @@
             222
           ],
           "doc_head": "Split a caption into ('text', str) and ('mention', '@handle') segments."
+        }
+      ]
+    },
+    "src/social/template_engine.py": {
+      "sha256": "sha256:15c00a6e48dceb27fbbd43782d8ed6d20b0001f8ea2fe9b2d81521f90353ab5b",
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "TemplateRenderResult",
+          "methods": [],
+          "lines": [
+            40,
+            60
+          ],
+          "doc_head": "Rendered Instagram caption template output with validated metadata."
+        },
+        {
+          "kind": "function",
+          "name": "_resolve_templates_dir",
+          "signature": "def _resolve_templates_dir(templates_dir: Path | str) -> Path",
+          "lines": [
+            63,
+            69
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_load_template_file",
+          "signature": "def _load_template_file(path: Path) -> dict[str, Any]",
+          "lines": [
+            72,
+            105
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "list_templates",
+          "signature": "def list_templates(templates_dir: Path | str=DEFAULT_TEMPLATES_DIR) -> list[dict[str, Any]]",
+          "lines": [
+            108,
+            124
+          ],
+          "doc_head": "Scan and validate all *.yaml / *.yml templates in templates_dir."
+        },
+        {
+          "kind": "function",
+          "name": "load_template",
+          "signature": "def load_template(template_id: str, templates_dir: Path | str=DEFAULT_TEMPLATES_DIR) -> dict[str, Any]",
+          "lines": [
+            127,
+            137
+          ],
+          "doc_head": "Load a single validated template by template_id from templates_dir."
+        },
+        {
+          "kind": "function",
+          "name": "parse_english_month_abbr",
+          "signature": "def parse_english_month_abbr(month_abbr: str) -> int",
+          "lines": [
+            140,
+            150
+          ],
+          "doc_head": "Parse an English month abbreviation (e.g. 'Aug.', 'Sept', 'May') to month 1..12."
+        },
+        {
+          "kind": "function",
+          "name": "validate_template_date",
+          "signature": "def validate_template_date(year: int, month_abbr: str, day: int) -> date",
+          "lines": [
+            153,
+            165
+          ],
+          "doc_head": "Validate year (1900..2100), English month abbreviation, and calendar day."
+        },
+        {
+          "kind": "function",
+          "name": "_validate_field_value",
+          "signature": "def _validate_field_value(field_name: str, value: Any, spec: dict[str, Any]) -> Any",
+          "lines": [
+            168,
+            196
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_assert_no_braces",
+          "signature": "def _assert_no_braces(text: str, label: str) -> None",
+          "lines": [
+            199,
+            201
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_substitute_placeholders",
+          "signature": "def _substitute_placeholders(text: str, context: dict[str, Any]) -> str",
+          "lines": [
+            204,
+            216
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "render_template",
+          "signature": "def render_template(template_id: str, template_vars: dict[str, Any] | None, templates_dir: Path | str=DEFAULT_TEMPLATES_DIR, extra_hashtags: list[str] | None=None) -> TemplateRenderResult",
+          "lines": [
+            219,
+            328
+          ],
+          "doc_head": "Validate inputs, enforce SSOT rules, and render a caption template via build_caption."
+        }
+      ]
+    },
+    "src/social/verifier.py": {
+      "sha256": "sha256:50bb0f95a302d5fc48ff4b27ae6030e551ed64bd02d0b200931dc809ec1ae639",
+      "symbols": [
+        {
+          "kind": "class",
+          "name": "VerificationReport",
+          "methods": [
+            "to_dict",
+            "summary"
+          ],
+          "lines": [
+            45,
+            76
+          ],
+          "doc_head": "Structured pre-stage verification output across calendar, EXIF, and @handles."
+        },
+        {
+          "kind": "function",
+          "name": "_coerce_date",
+          "signature": "def _coerce_date(value: date | datetime | str) -> date",
+          "lines": [
+            79,
+            90
+          ],
+          "doc_head": "Convert a date, datetime, or ISO YYYY-MM-DD string into a date."
+        },
+        {
+          "kind": "function",
+          "name": "_validate_calendar_mapping",
+          "signature": "def _validate_calendar_mapping(data: Any, source: str='events_calendar') -> dict[str, Any]",
+          "lines": [
+            93,
+            100
+          ],
+          "doc_head": "Validate that loaded calendar data is a dict with an 'events' mapping."
+        },
+        {
+          "kind": "function",
+          "name": "load_events_calendar",
+          "signature": "def load_events_calendar(path: Path | str) -> dict[str, Any]",
+          "lines": [
+            103,
+            113
+          ],
+          "doc_head": "Load and validate an events calendar YAML file; raise GuardError if missing or corrupt."
+        },
+        {
+          "kind": "function",
+          "name": "load_known_handles",
+          "signature": "def load_known_handles(path: Path | str | None) -> dict[str, Any]",
+          "lines": [
+            116,
+            134
+          ],
+          "doc_head": "Load optional known handles YAML; return {} if None/missing, raise GuardError if corrupt."
+        },
+        {
+          "kind": "function",
+          "name": "verify_event_calendar_and_hashtags",
+          "signature": "def verify_event_calendar_and_hashtags(calendar_data: dict[str, Any], event_code: str, day_num: int, event_date: date, hashtags: list[str]) -> dict[str, Any]",
+          "lines": [
+            137,
+            244
+          ],
+          "doc_head": "Cross-check event_code, Day{day_num}, date, and event hashtags against calendar_data."
+        },
+        {
+          "kind": "function",
+          "name": "_decode_exif_value",
+          "signature": "def _decode_exif_value(raw: Any) -> str | None",
+          "lines": [
+            247,
+            256
+          ],
+          "doc_head": "Decode an EXIF string/bytes tag into a clean stripped string."
+        },
+        {
+          "kind": "function",
+          "name": "_parse_exif_date",
+          "signature": "def _parse_exif_date(raw_dt: str | None) -> date | None",
+          "lines": [
+            259,
+            270
+          ],
+          "doc_head": "Parse 'YYYY:MM:DD HH:MM:SS' or 'YYYY:MM:DD' into a date, or return None."
+        },
+        {
+          "kind": "function",
+          "name": "read_image_exif_date",
+          "signature": "def read_image_exif_date(image_path: Path | str) -> dict[str, Any]",
+          "lines": [
+            273,
+            337
+          ],
+          "doc_head": "Read EXIF DateTimeOriginal (or DateTime) from an image without crashing on non-images."
+        },
+        {
+          "kind": "function",
+          "name": "verify_media_exif_against_date",
+          "signature": "def verify_media_exif_against_date(media_paths: list[Path | str], event_date: date, max_day_diff: int=1) -> dict[str, Any]",
+          "lines": [
+            340,
+            394
+          ],
+          "doc_head": "Compare media EXIF capture dates against the target event_date."
+        },
+        {
+          "kind": "function",
+          "name": "_normalize_known_handles_map",
+          "signature": "def _normalize_known_handles_map(known_handles: dict[str, Any] | None) -> dict[str, Any]",
+          "lines": [
+            397,
+            407
+          ],
+          "doc_head": "Normalize known_handles dict keys to lowercase handle without '@'."
+        },
+        {
+          "kind": "function",
+          "name": "_extract_known_aliases",
+          "signature": "def _extract_known_aliases(entry: Any) -> list[str]",
+          "lines": [
+            410,
+            426
+          ],
+          "doc_head": "Collect comparable alias strings from a known_handles entry."
+        },
+        {
+          "kind": "function",
+          "name": "_extract_display_name",
+          "signature": "def _extract_display_name(handle: str, res: dict[str, Any]) -> str | None",
+          "lines": [
+            429,
+            438
+          ],
+          "doc_head": "Extract a display name from profile read response."
+        },
+        {
+          "kind": "function",
+          "name": "_is_not_found_response",
+          "signature": "def _is_not_found_response(res: dict[str, Any]) -> bool",
+          "lines": [
+            441,
+            452
+          ],
+          "doc_head": "Detect whether an Instagram profile read response indicates 404/unavailable."
+        },
+        {
+          "kind": "function",
+          "name": "verify_handles",
+          "signature": "def verify_handles(handles: list[str], reader: Any, known_handles: dict[str, Any] | None=None, timeout_sec: float=5.0) -> dict[str, Any]",
+          "lines": [
+            455,
+            627
+          ],
+          "doc_head": "Verify @handles exist via reader.read_content, surfacing auth prompts and 404s."
+        },
+        {
+          "kind": "function",
+          "name": "run_pre_stage_verification",
+          "signature": "def run_pre_stage_verification(event_code: str | None=None, day_num: int | None=None, event_date: date | str | None=None, hashtags: list[str] | None=None, media_paths: list[Path | str] | None=None, handles: list[str] | None=None, reader: Any=None, events_calendar_path: Path | str | None=None, calendar_data: dict[str, Any] | None=None, known_handles_path: Path | str | None=None, known_handles: dict[str, Any] | None=None, exif_max_day_diff: int=1, handle_check_timeout_sec: float=5.0, strict_verify: bool=False, caption: str | None=None) -> VerificationReport",
+          "lines": [
+            630,
+            765
+          ],
+          "doc_head": "Run calendar, EXIF, and @handle verification before staging a post."
         }
       ]
     },
