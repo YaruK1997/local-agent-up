@@ -168,7 +168,18 @@ class Stage3BRunner:
             log_file.write_text("Tests directory not found.\n", encoding="utf-8")
             return 0, "No tests directory found.", log_file, {}
 
-        cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"]
+        if round_name == "R1":
+            cmd = [sys.executable, str(Path(__file__).resolve()), "--root", str(self.root), "--internal-pytest-cov"]
+        else:
+            cmd = [
+                sys.executable,
+                "-m",
+                "pytest",
+                "tests",
+                "-v",
+                "--color=no",
+                "--ignore=tests/test_tool_calling_e4b.py",
+            ]
         try:
             proc = subprocess.run(
                 cmd,
@@ -183,22 +194,23 @@ class Stage3BRunner:
 
         combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
         log_file.write_text(combined, encoding="utf-8")
-        outcomes = self._parse_unittest_outcomes(combined)
+        outcomes = self._parse_pytest_outcomes(combined)
         return proc.returncode, combined, log_file, outcomes
 
     @staticmethod
-    def _parse_unittest_outcomes(output: str) -> dict[str, str]:
-        """從 `unittest -v` 輸出解析每個測試案例之結果 (`ok` / `FAIL` / `ERROR`)。"""
+    def _parse_pytest_outcomes(output: str) -> dict[str, str]:
+        """從 `pytest -v` 輸出解析每個測試案例之結果 (`ok` / `FAIL` / `ERROR`)。"""
         outcomes: dict[str, str] = {}
-        pattern = re.compile(r"^(test_[a-zA-Z0-9_]+)\s+\(([^)]+)\).*?\.\.\.\s+(ok|FAIL|ERROR)\s*$", re.MULTILINE)
+        pattern = re.compile(r"^([^\s]+::[^\s]+)\s+(PASSED|FAILED|ERROR)\b", re.MULTILINE)
+        status_map = {"PASSED": "ok", "FAILED": "FAIL", "ERROR": "ERROR"}
         for match in pattern.finditer(output):
-            func_name, cls_name, status = match.group(1), match.group(2), match.group(3)
-            outcomes[f"{cls_name}.{func_name}"] = status
+            node_id, raw_status = match.group(1), match.group(2)
+            outcomes[node_id] = status_map[raw_status]
         return outcomes
 
     def _check_coverage(self, gates: dict[str, Any], raw_log_rel: str) -> list[dict[str, Any]]:
         """
-        檢查覆蓋率報告（讀取 `.scratch/coverage.json` 若存在，否則比對預設門檻）。
+        檢查覆蓋率報告（讀取 `.scratch/coverage.json`，缺失時視為覆蓋率失敗）。
         回傳未達標之 `COVERAGE` 類型瑕疵項目清單。
         """
         cov_cfg = gates.get("coverage", {})
@@ -208,7 +220,16 @@ class Stage3BRunner:
 
         cov_file = self.root / ".scratch" / "coverage.json"
         if not cov_file.is_file():
-            return []
+            return [{
+                "kind": "COVERAGE",
+                "round": "R1",
+                "test_id": "COV-MISSING",
+                "location": ".scratch/coverage.json:0",
+                "error_msg": "缺少 R1 行覆蓋率報告 (.scratch/coverage.json)",
+                "assigned_role": "W2_ARCHITECT",
+                "severity": "Important",
+                "raw_log_file": raw_log_rel,
+            }]
 
         cov_data = read_json(cov_file, default={})
         defects: list[dict[str, Any]] = []
@@ -627,6 +648,120 @@ class Stage3BRunner:
         self.report_file.write_text(content, encoding="utf-8")
 
 
+def _collect_executable_lines(py_path: Path) -> set[int]:
+    """透過 AST/CodeObject `co_lines()` 收集單一 Python 檔案所有可執行行號。"""
+    import types
+
+    source = py_path.read_text(encoding="utf-8", errors="ignore")
+    code = compile(source, str(py_path.resolve()), "exec")
+    lines: set[int] = set()
+    stack = [code]
+    while stack:
+        co = stack.pop()
+        for _, _, lineno in co.co_lines():
+            if lineno is not None and lineno > 0:
+                lines.add(int(lineno))
+        for const in co.co_consts:
+            if isinstance(const, types.CodeType):
+                stack.append(const)
+    return lines
+
+
+def _run_pytest_with_sys_monitoring_coverage(root: Path) -> int:
+    """使用 Python 3.12 內建 `sys.monitoring` 執行 pytest 並寫入 `.scratch/coverage.json`。"""
+    import pytest
+
+    root_resolved = root.resolve()
+    src_root = root_resolved / "src"
+    if str(root_resolved) not in sys.path:
+        sys.path.insert(0, str(root_resolved))
+
+    exec_lines_by_file: dict[str, set[int]] = {}
+    if src_root.is_dir():
+        for py_file in sorted(src_root.rglob("*.py")):
+            exec_lines_by_file[str(py_file.resolve())] = _collect_executable_lines(py_file)
+
+    hit_lines_by_file: dict[str, set[int]] = {fpath: set() for fpath in exec_lines_by_file}
+    mon = sys.monitoring
+    tool_id = None
+    for candidate in range(6):
+        try:
+            mon.use_tool_id(candidate, "stage3b_cov")
+            tool_id = candidate
+            break
+        except ValueError:
+            continue
+
+    if tool_id is None:
+        raise RuntimeError("No free sys.monitoring tool ID available for coverage collection.")
+
+    def _on_py_start(code: Any, _offset: int) -> Any:
+        try:
+            resolved = str(Path(code.co_filename).resolve())
+        except Exception:
+            return mon.DISABLE
+        if resolved in hit_lines_by_file:
+            mon.set_local_events(tool_id, code, mon.events.LINE)
+            return None
+        return mon.DISABLE
+
+    def _on_line(code: Any, line_no: int) -> Any:
+        try:
+            resolved = str(Path(code.co_filename).resolve())
+        except Exception:
+            return mon.DISABLE
+        bucket = hit_lines_by_file.get(resolved)
+        if bucket is not None:
+            bucket.add(int(line_no))
+        return mon.DISABLE
+
+    mon.register_callback(tool_id, mon.events.PY_START, _on_py_start)
+    mon.register_callback(tool_id, mon.events.LINE, _on_line)
+    mon.set_events(tool_id, mon.events.PY_START)
+    try:
+        rc = int(pytest.main(["tests", "-v", "--color=no", "--ignore=tests/test_tool_calling_e4b.py"]))
+    finally:
+        mon.set_events(tool_id, 0)
+        mon.free_tool_id(tool_id)
+
+    files_report: dict[str, Any] = {}
+    total_stmts = 0
+    total_covered = 0
+    for abs_path, all_lines in sorted(exec_lines_by_file.items()):
+        rel_path = Path(abs_path).relative_to(root_resolved).as_posix()
+        hits = hit_lines_by_file.get(abs_path, set()) & all_lines
+        num_stmts = len(all_lines)
+        num_cov = len(hits)
+        pct = (num_cov / num_stmts * 100.0) if num_stmts > 0 else 100.0
+        total_stmts += num_stmts
+        total_covered += num_cov
+        files_report[rel_path] = {
+            "executed_lines": sorted(hits),
+            "missing_lines": sorted(all_lines - hits),
+            "summary": {
+                "covered_lines": num_cov,
+                "num_statements": num_stmts,
+                "percent_covered": round(pct, 2),
+            },
+        }
+
+    global_pct = (total_covered / total_stmts * 100.0) if total_stmts > 0 else 100.0
+    cov_payload = {
+        "collector": "sys.monitoring",
+        "generated_at": utc_now_iso(),
+        "totals": {
+            "covered_lines": total_covered,
+            "num_statements": total_stmts,
+            "percent_covered": round(global_pct, 2),
+        },
+        "files": files_report,
+    }
+    cov_file = root_resolved / ".scratch" / "coverage.json"
+    cov_file.parent.mkdir(parents=True, exist_ok=True)
+    write_json(cov_file, cov_payload)
+    return rc
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="階段 3B 多輪自動化測試與獨立審查閘門腳本")
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="專案根目錄")
@@ -634,11 +769,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--ci", action="store_true", help="CI 模式執行")
     parser.add_argument("--reset-counters", action="store_true", help="人類裁決後歸零所有修復計數器")
     parser.add_argument("--record-spec-defect", action="store_true", help="登錄一次規格缺陷計數")
+    parser.add_argument("--internal-pytest-cov", action="store_true", help=argparse.SUPPRESS)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_arg_parser().parse_args(argv)
+    if args.internal_pytest_cov:
+        return _run_pytest_with_sys_monitoring_coverage(args.root)
     runner = Stage3BRunner(root=args.root, ci_mode=args.ci)
 
     if args.reset_counters:

@@ -340,6 +340,31 @@ class Stage4SecurityScanner:
                 "snippet": "git ls-files .env returned tracked status.",
             })
 
+        # 檢查排程佇列檔案最小權限 (必須為 0600)
+        queue_candidates = [Path.home() / ".local-agent-up" / "runtime" / "schedule_queue.json"]
+        try:
+            from src.config import load_config
+            cfg_queue = load_config().scheduler.resolved_queue_file(self.root)
+            if cfg_queue not in queue_candidates:
+                queue_candidates.append(cfg_queue)
+        except Exception:
+            pass
+
+        for qpath in queue_candidates:
+            if qpath.is_file():
+                mode = qpath.stat().st_mode & 0o777
+                if mode != 0o600:
+                    findings.append({
+                        "kind": "VULN",
+                        "round": "CONFIG",
+                        "test_id": "CONFIG-QUEUE-PERMS",
+                        "file": str(qpath),
+                        "location": f"{qpath}:1",
+                        "error_msg": f"排程佇列檔案權限為 {oct(mode)}，違反最小權限 0o600 要求",
+                        "severity": "High",
+                        "snippet": f"chmod 0600 {qpath} required (found {oct(mode)})",
+                    })
+
         return findings
 
     # ------------------------------------------------------------------------
