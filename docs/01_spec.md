@@ -102,7 +102,7 @@
 - 全專案行覆蓋 `>=80%`、核心模組（`src/social/`, `src/scheduler/`, `src/browser/guards.py`）`>=90%`、7 類 14 項邊界對應率 `100%`。
 
 ### NFR-03
-- 帳號預檢與 EXIF 讀取具離線 Mock 確定性測試，Stage 3B R3 雙跑 0 Flaky。
+- 帳號預檢與 EXIF 具離線 Mock 測試，Stage 3B R3 雙跑 0 Flaky。
 
 ### NFR-04
 - 日文（`ja`）、英文（`en`）、繁體中文（`zh-TW`）IG Web 介面均通過 `check_session()` 與 `stage_post`/`publish_staged`。
