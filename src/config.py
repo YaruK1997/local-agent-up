@@ -134,12 +134,51 @@ class SchedulerConfig(BaseModel):
         return self._resolve_path(self.pid_file, root)
 
 
+class VerificationConfig(BaseModel):
+    templates_dir: str = "~/.local-agent-up/templates"
+    events_calendar_path: str = "~/.local-agent-up/config/events_calendar.yaml"
+    known_handles_path: str | None = None
+    verify_before_stage: bool = True
+    strict_verify: bool = False
+    exif_max_day_diff: int = 1
+    handle_check_timeout_sec: float = 5.0
+
+    def _resolve_path(self, raw: str, root: Path = PROJECT_ROOT) -> Path:
+        p = Path(raw).expanduser()
+        return p.resolve() if p.is_absolute() else (root / p).resolve()
+
+    def resolved_templates_dir(self, root: Path = PROJECT_ROOT) -> Path:
+        resolved = self._resolve_path(self.templates_dir, root)
+        if self.templates_dir == "~/.local-agent-up/templates" and not resolved.exists():
+            fallback = (root / "templates").resolve()
+            if fallback.is_dir():
+                return fallback
+        return resolved
+
+    def resolved_events_calendar_path(self, root: Path = PROJECT_ROOT) -> Path:
+        resolved = self._resolve_path(self.events_calendar_path, root)
+        if (
+            self.events_calendar_path == "~/.local-agent-up/config/events_calendar.yaml"
+            and not resolved.exists()
+        ):
+            fallback = (root / "config" / "events_calendar.yaml").resolve()
+            if fallback.exists():
+                return fallback
+        return resolved
+
+    def resolved_known_handles_path(self, root: Path = PROJECT_ROOT) -> Path | None:
+        if not self.known_handles_path:
+            return None
+        return self._resolve_path(self.known_handles_path, root)
+
+
 class AppConfig(BaseModel):
     llama: LlamaConfig = Field(default_factory=LlamaConfig)
     bridge: BridgeConfig = Field(default_factory=BridgeConfig)
     browser: BrowserConfig = Field(default_factory=BrowserConfig)
     social: SocialConfig = Field(default_factory=SocialConfig)
     scheduler: SchedulerConfig = Field(default_factory=SchedulerConfig)
+    verification: VerificationConfig = Field(default_factory=VerificationConfig)
 
 
 def load_config(path: Path | str | None = None) -> AppConfig:

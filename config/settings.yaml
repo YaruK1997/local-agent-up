@@ -87,3 +87,12 @@ scheduler:
   retry_backoff_sec: 30
   queue_file: "~/.local-agent-up/runtime/schedule_queue.json"
   pid_file: "~/.local-agent-up/runtime/scheduler.pid"
+
+verification:
+  templates_dir: "./templates"
+  events_calendar_path: "./config/events_calendar.yaml"
+  known_handles_path: null
+  verify_before_stage: true
+  strict_verify: false
+  exif_max_day_diff: 1
+  handle_check_timeout_sec: 5.0
