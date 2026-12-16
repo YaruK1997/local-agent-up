@@ -1,6 +1,6 @@
 {
   "schema_version": "2.0",
-  "project_version": "v0.3.0",
+  "project_version": "v0.4.0",
   "execution_mode": "FULL_AUTO",
   "current_stage": "STAGE_2",
   "human_gates": {
@@ -9,55 +9,58 @@
   },
   "tasks": [
     {
-      "task_id": "T-301",
+      "task_id": "T-401",
       "stage": "STAGE_2",
-      "title": "Implement IG caption template engine with single-source validation",
+      "title": "Build multi-stage non-root Dockerfiles and .dockerignore",
       "worker_role": "W3_CODER",
       "depends_on": [],
       "required_checkpoints": ["CP-1"],
       "isolation": {
         "mode": "GIT_WORKTREE",
         "allowed_paths": [
-          "src/social/template_engine.py",
-          "src/social/__init__.py"
+          "Dockerfile",
+          "docker/Dockerfile.chrome",
+          ".dockerignore"
         ],
         "forbidden_paths": []
       },
       "spec_refs": {
         "fr_ids": ["FR-01"],
-        "ac_ids": ["AC-01", "AC-02"],
-        "ec_ids": ["EC-01", "EC-03", "EC-04", "EC-05", "EC-06", "EC-09"],
-        "nfr_ids": ["NFR-05"]
+        "ac_ids": ["AC-01"],
+        "ec_ids": ["EC-02", "EC-03", "EC-13", "EC-14"],
+        "nfr_ids": ["NFR-02"]
       },
-      "verification_cmd": ".venv/bin/python -m py_compile src/social/template_engine.py src/social/__init__.py"
+      "verification_cmd": "grep -q '^USER appuser' Dockerfile && grep -q '^USER appuser' docker/Dockerfile.chrome"
     },
     {
-      "task_id": "T-302",
+      "task_id": "T-402",
       "stage": "STAGE_2",
-      "title": "Implement event calendar, EXIF, and @handle verifier",
+      "title": "Configure compose.yml, compose.gpu.yml, .env.example, and .gitignore",
       "worker_role": "W3_CODER",
       "depends_on": [],
       "required_checkpoints": ["CP-1"],
       "isolation": {
         "mode": "GIT_WORKTREE",
         "allowed_paths": [
-          "src/social/verifier.py",
-          "config/events_calendar.yaml"
+          "compose.yml",
+          "compose.gpu.yml",
+          ".env.example",
+          ".gitignore"
         ],
         "forbidden_paths": []
       },
       "spec_refs": {
-        "fr_ids": ["FR-02", "FR-03"],
-        "ac_ids": ["AC-03", "AC-04", "AC-05"],
-        "ec_ids": ["EC-02", "EC-07", "EC-09", "EC-10", "EC-13", "EC-14"],
-        "nfr_ids": ["NFR-03"]
+        "fr_ids": ["FR-02"],
+        "ac_ids": ["AC-02"],
+        "ec_ids": ["EC-03", "EC-04", "EC-10", "EC-13"],
+        "nfr_ids": ["NFR-05"]
       },
-      "verification_cmd": ".venv/bin/python -m py_compile src/social/verifier.py"
+      "verification_cmd": ".venv/bin/python -c \"import yaml; d=yaml.safe_load(open('compose.yml')); assert 'local-agent-net' in d['networks']\""
     },
     {
-      "task_id": "T-303",
+      "task_id": "T-403",
       "stage": "STAGE_2",
-      "title": "Add VerificationConfig to src/config.py and config/settings.yaml",
+      "title": "Adapt config, CDP controller, and Gemini bridge for container networking",
       "worker_role": "W3_CODER",
       "depends_on": [],
       "required_checkpoints": ["CP-1"],
@@ -65,76 +68,54 @@
         "mode": "GIT_WORKTREE",
         "allowed_paths": [
           "src/config.py",
+          "src/browser/cdp_controller.py",
+          "src/gemini_bridge.py",
           "config/settings.yaml"
         ],
         "forbidden_paths": []
       },
       "spec_refs": {
         "fr_ids": ["FR-04"],
-        "ac_ids": ["AC-09", "AC-10"],
-        "ec_ids": ["EC-12", "EC-14"],
+        "ac_ids": ["AC-07", "AC-08"],
+        "ec_ids": ["EC-06", "EC-07", "EC-08", "EC-12"],
         "nfr_ids": ["NFR-05"]
       },
-      "verification_cmd": ".venv/bin/python -c \"from src.config import load_config; c = load_config(); assert c.verification.exif_max_day_diff >= 0\""
+      "verification_cmd": ".venv/bin/python -m py_compile src/config.py src/browser/cdp_controller.py src/gemini_bridge.py && .venv/bin/python -m pytest tests/test_guards_and_bridge.py -q"
     },
     {
-      "task_id": "T-304",
+      "task_id": "T-404",
       "stage": "STAGE_2",
-      "title": "Add Japanese IG Web UI selectors, profile info, and collaborator invite",
+      "title": "Implement agy-daemon control plane, decoupled agy-local, and start_chrome wrapper",
       "worker_role": "W3_CODER",
-      "depends_on": ["T-301", "T-302", "T-303"],
+      "depends_on": ["T-401", "T-402", "T-403"],
       "required_checkpoints": ["CP-1"],
       "isolation": {
         "mode": "GIT_WORKTREE",
         "allowed_paths": [
-          "src/platforms/base.py",
-          "src/platforms/instagram.py"
+          "scripts/agy-daemon",
+          "scripts/agy-local",
+          "scripts/start_chrome.sh"
         ],
         "forbidden_paths": []
       },
       "spec_refs": {
         "fr_ids": ["FR-03"],
-        "ac_ids": ["AC-05", "AC-06", "AC-07"],
-        "ec_ids": ["EC-08", "EC-13"],
-        "nfr_ids": ["NFR-04"]
+        "ac_ids": ["AC-03", "AC-04", "AC-05", "AC-06", "AC-09"],
+        "ec_ids": ["EC-01", "EC-02", "EC-05", "EC-07", "EC-09", "EC-11"],
+        "nfr_ids": ["NFR-01", "NFR-03"]
       },
-      "verification_cmd": ".venv/bin/python -m py_compile src/platforms/base.py src/platforms/instagram.py"
+      "verification_cmd": "bash -n scripts/agy-daemon scripts/agy-local scripts/start_chrome.sh"
     },
     {
-      "task_id": "T-305",
+      "task_id": "T-405",
       "stage": "STAGE_2",
-      "title": "Persist collaborator and verification_summary in scheduler models, store, worker",
+      "title": "Update install_global.sh, social-browser SKILL.md, and README.md for v0.4.0",
       "worker_role": "W3_CODER",
-      "depends_on": ["T-303"],
+      "depends_on": ["T-404"],
       "required_checkpoints": ["CP-1"],
       "isolation": {
         "mode": "GIT_WORKTREE",
         "allowed_paths": [
-          "src/scheduler/models.py",
-          "src/scheduler/store.py",
-          "src/scheduler/worker.py"
-        ],
-        "forbidden_paths": []
-      },
-      "spec_refs": {
-        "fr_ids": ["FR-04"],
-        "ac_ids": ["AC-08"],
-        "ec_ids": ["EC-11", "EC-12"],
-        "nfr_ids": ["NFR-05"]
-      },
-      "verification_cmd": ".venv/bin/python -m py_compile src/scheduler/models.py src/scheduler/store.py src/scheduler/worker.py"
-    },
-    {
-      "task_id": "T-306",
-      "stage": "STAGE_2",
-      "title": "Integrate template/verification into 9-tool MCP, install_global.sh, SKILL, README",
-      "worker_role": "W3_CODER",
-      "depends_on": ["T-304", "T-305"],
-      "required_checkpoints": ["CP-1"],
-      "isolation": {
-        "mode": "GIT_WORKTREE",
-        "allowed_paths": [
-          "src/mcp_social_server.py",
           "scripts/install_global.sh",
           ".agents/skills/social-browser/SKILL.md",
           "README.md"
@@ -142,19 +123,41 @@
         "forbidden_paths": []
       },
       "spec_refs": {
-        "fr_ids": ["FR-04"],
+        "fr_ids": ["FR-05"],
         "ac_ids": ["AC-09", "AC-10"],
-        "ec_ids": ["EC-12", "EC-13", "EC-14"],
-        "nfr_ids": ["NFR-01", "NFR-05"]
+        "ec_ids": ["EC-08", "EC-14"],
+        "nfr_ids": ["NFR-03"]
       },
-      "verification_cmd": ".venv/bin/python -c \"import asyncio, src.mcp_social_server as s; t = asyncio.run(s.mcp.list_tools()); assert len(t) == 9\""
+      "verification_cmd": "bash -n scripts/install_global.sh"
     },
     {
-      "task_id": "T-307",
+      "task_id": "T-406",
+      "stage": "STAGE_2",
+      "title": "Update deployment and operations guide for containerized v0.4.0",
+      "worker_role": "W3_CODER",
+      "depends_on": ["T-405"],
+      "required_checkpoints": ["CP-1"],
+      "isolation": {
+        "mode": "GIT_WORKTREE",
+        "allowed_paths": [
+          "docs/06_deployment_guide.md"
+        ],
+        "forbidden_paths": []
+      },
+      "spec_refs": {
+        "fr_ids": ["FR-05"],
+        "ac_ids": ["AC-10"],
+        "ec_ids": ["EC-10", "EC-14"],
+        "nfr_ids": ["NFR-02", "NFR-03"]
+      },
+      "verification_cmd": "test -s docs/06_deployment_guide.md"
+    },
+    {
+      "task_id": "T-407",
       "stage": "STAGE_2",
       "title": "Automated Gate 2 alignment review by clean W4 reviewer",
       "worker_role": "W4_REVIEWER_TESTER",
-      "depends_on": ["T-306"],
+      "depends_on": ["T-406"],
       "required_checkpoints": ["CP-1"],
       "isolation": {
         "mode": "MAIN_READ_ONLY",
@@ -165,7 +168,7 @@
         "forbidden_paths": []
       },
       "spec_refs": {
-        "fr_ids": ["FR-01", "FR-02", "FR-03", "FR-04"],
+        "fr_ids": ["FR-01", "FR-02", "FR-03", "FR-04", "FR-05"],
         "ac_ids": ["AC-01", "AC-02", "AC-03", "AC-04", "AC-05", "AC-06", "AC-07", "AC-08", "AC-09", "AC-10"],
         "ec_ids": ["EC-01", "EC-02", "EC-03", "EC-04", "EC-05", "EC-06", "EC-07", "EC-08", "EC-09", "EC-10", "EC-11", "EC-12", "EC-13", "EC-14"],
         "nfr_ids": ["NFR-01", "NFR-02", "NFR-03", "NFR-04", "NFR-05"]
