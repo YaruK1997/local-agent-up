@@ -9,6 +9,8 @@ LOGS_DIR="$GLOBAL_HOME/runtime/logs"
 SHOTS_DIR="$GLOBAL_HOME/runtime/screenshots"
 INBOX_DIR="$GLOBAL_HOME/media_inbox"
 PROFILE_DIR="$GLOBAL_HOME/chrome-profile"
+TEMPLATES_DIR="$GLOBAL_HOME/templates"
+CONFIG_DIR="$GLOBAL_HOME/config"
 LOCAL_BIN="$HOME/.local/bin"
 
 FORCE=0
@@ -17,7 +19,7 @@ if [[ "${1:-}" == "--force" ]]; then
 fi
 
 echo "==> [1/5] Preparing global directories under $GLOBAL_HOME ..."
-mkdir -p "$BIN_DIR" "$LOGS_DIR" "$SHOTS_DIR" "$INBOX_DIR" "$PROFILE_DIR" "$LOCAL_BIN"
+mkdir -p "$BIN_DIR" "$LOGS_DIR" "$SHOTS_DIR" "$INBOX_DIR" "$PROFILE_DIR" "$TEMPLATES_DIR" "$CONFIG_DIR" "$LOCAL_BIN"
 
 echo "==> [2/5] Installing Python runtime into $VENV_DIR (non-editable) ..."
 if [[ ! -d "$VENV_DIR" ]]; then
@@ -25,7 +27,14 @@ if [[ ! -d "$VENV_DIR" ]]; then
 fi
 uv pip install --python "$VENV_DIR/bin/python" --reinstall "$ROOT_DIR"
 
-echo "==> [3/5] Writing global config & agy settings ..."
+echo "==> [3/5] Syncing templates, calendar & writing global config ..."
+if compgen -G "$ROOT_DIR/templates/*.yaml" >/dev/null; then
+  cp "$ROOT_DIR"/templates/*.yaml "$TEMPLATES_DIR/"
+fi
+if [[ -f "$ROOT_DIR/config/events_calendar.yaml" ]]; then
+  cp "$ROOT_DIR/config/events_calendar.yaml" "$CONFIG_DIR/events_calendar.yaml"
+fi
+
 if [[ ! -f "$GLOBAL_HOME/config.yaml" || "$FORCE" -eq 1 ]]; then
   cat >"$GLOBAL_HOME/config.yaml" <<'EOF'
 # Global Local Agent Up Configuration
@@ -110,6 +119,15 @@ scheduler:
   retry_backoff_sec: 30
   queue_file: "~/.local-agent-up/runtime/schedule_queue.json"
   pid_file: "~/.local-agent-up/runtime/scheduler.pid"
+
+verification:
+  templates_dir: "~/.local-agent-up/templates"
+  events_calendar_path: "~/.local-agent-up/config/events_calendar.yaml"
+  known_handles_path: null
+  verify_before_stage: true
+  strict_verify: false
+  exif_max_day_diff: 1
+  handle_check_timeout_sec: 5.0
 EOF
   echo "    Wrote $GLOBAL_HOME/config.yaml"
 else

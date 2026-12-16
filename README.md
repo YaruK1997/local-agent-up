@@ -10,6 +10,7 @@
 | :--- | :--- |
 | **GGUF 模型與 `mmproj` 權重快取** | `~/.cache/huggingface/hub/models--ggml-org--gemma-4-E4B-it-GGUF/` |
 | **全域執行環境與啟動腳本** | `~/.local-agent-up/`（含 `venv/`、`bin/`、`config.yaml`、`agy-local-settings.json`） |
+| **模板與活動日曆（全域同步）** | `~/.local-agent-up/templates/`、`~/.local-agent-up/config/events_calendar.yaml` |
 | **全域指令入口（已於 `$PATH`）** | `~/.local/bin/agy-local`、`~/.local/bin/llama-local` |
 | **全域 MCP 與 Skill 註冊** | `~/.gemini/config/mcp_config.json`、`~/.gemini/config/skills/social-browser/SKILL.md` |
 | **Chrome 持久化登入 Profile** | `~/.local-agent-up/chrome-profile` |
@@ -40,6 +41,14 @@ agy-local
 - 首次使用時，會開啟專用持久化 Chrome 視窗（Profile 位於 `~/.local-agent-up/chrome-profile`）。請在該視窗手動完成一次 Instagram 登入，登入態會永久保存於本地。
 - 也可單獨執行 `llama-local` 啟動 `llama-server`（Port `8080`），或在任何專案目錄執行原本雲端登入的 `agy`，透過全域註冊的 `social_browser` MCP 與 `social-browser` Skill 調度本地瀏覽器。
 - 若需以 Antigravity SDK 本地模式執行，可使用 `agy-local --sdk`。
+
+## v0.3 模板引擎、預檢驗證與日文 IG 支援
+
+- **Caption 模板引擎與 SSOT（`templates/ig_cosplay_event_caption.yaml`、`src/social/template_engine.py`）**：`social_stage_post` 支援 `template_id`（例如 `ig_cosplay_event_v1`）與 `template_vars`，統一渲染活動日期、Cosplayer `@handle` 與同步活動 Hashtag（如 `FF47` → `#ff47`），嚴格驗證日曆日期合法性並阻擋未解析的 `{placeholder}`。
+- **活動日曆 × 照片 EXIF 交叉驗證（`src/social/verifier.py`、`config/events_calendar.yaml`）**：預設啟用 `verify_before_stage=True`，自動核對 `event_code`、`Day{N}`、活動日期與活動 Hashtag 是否一致，並比對照片 EXIF `DateTimeOriginal`（允許 `±1` 天誤差；無 EXIF 時僅提示警告不阻擋）。
+- **`@handle` 存在性預檢與 Collaborator 共同投稿**：自動預檢 `@mentions` 與 `collaborator` 帳號是否存在（遇未登入或 2FA 立即暫停交由人工處理），將結構化 `verification_report` 隨預覽截圖與 `confirm_token` 一併回傳，須經使用者明確確認後才可呼叫 `social_publish_staged`。支援 IG Collaborator 自動搜尋邀請（失敗時回報 `collaborator_status="manual_required"`）。
+- **日文版 Instagram Web（`ja`）完整支援**：於既有英文／繁體中文介面外，新增日文 IG 標籤與提示偵測（作成／投稿／次へ／シェア／予約投稿／共同投稿者／キャプション／404 與登入提示）。
+- **全域參考檔同步（`scripts/install_global.sh`）**：執行安裝或更新時會自動將 `templates/*.yaml` 與 `config/events_calendar.yaml` 同步至 `~/.local-agent-up/`，並於 `config.yaml` 範本預設寫入 `verification:` 設定區塊。
 
 ## v0.2 排程、Hashtag 與 @Mention 功能
 
