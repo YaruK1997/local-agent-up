@@ -142,7 +142,7 @@
         "forbidden_paths": []
       },
       "spec_refs": {
-        "fr_ids": ["FR-01", "FR-02", "FR-03", "FR-04"],
+        "fr_ids": ["FR-04"],
         "ac_ids": ["AC-09", "AC-10"],
         "ec_ids": ["EC-12", "EC-13", "EC-14"],
         "nfr_ids": ["NFR-01", "NFR-05"]

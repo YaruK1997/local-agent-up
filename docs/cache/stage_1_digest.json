@@ -1,6 +1,65 @@
 {
   "stage_id": "STAGE_1",
-  "compiled_at": "2026-12-16T01:08:40+00:00",
-  "dev_head_tree": "git-tree:66df29b73046f0a8e77abe7f259f5333e3a7a664",
-  "completed_tasks": []
+  "compiled_at": "2026-12-16T10:38:31+00:00",
+  "dev_head_tree": "git-tree:0984f355f23ce4b159a4c9081d03eb6a8b480334",
+  "completed_tasks": [
+    {
+      "task_id": "T-201",
+      "summary": "Added src/social/caption_builder.py: hashtag/mention normalization, <=30/20/2200 limits, email-safe segmentation.",
+      "modified_files": [
+        "src/social/__init__.py",
+        "src/social/caption_builder.py"
+      ]
+    },
+    {
+      "task_id": "T-202",
+      "summary": "Added src/scheduler/models.py & store.py: parse_schedule_time, 0600 atomic flock queue, corrupt backup, CRUD.",
+      "modified_files": [
+        "src/scheduler/__init__.py",
+        "src/scheduler/models.py",
+        "src/scheduler/store.py"
+      ]
+    },
+    {
+      "task_id": "T-203",
+      "summary": "Added SchedulerConfig (poll<=15s, Asia/Taipei) to src/config.py and config/settings.yaml.",
+      "modified_files": [
+        "src/config.py",
+        "config/settings.yaml"
+      ]
+    },
+    {
+      "task_id": "T-204",
+      "summary": "Extended base.py & instagram.py: <=1.5s exact mention typeahead with Escape fallback and ig_native scheduling.",
+      "modified_files": [
+        "src/platforms/base.py",
+        "src/platforms/instagram.py"
+      ]
+    },
+    {
+      "task_id": "T-205",
+      "summary": "Added src/scheduler/worker.py: atomic due claiming, MediaGuard/session checks, PAUSED_AUTH_REQUIRED, max 2 retries.",
+      "modified_files": [
+        "src/scheduler/worker.py"
+      ]
+    },
+    {
+      "task_id": "T-206",
+      "summary": "Updated mcp_social_server.py (9 tools<=320 chars), install_global.sh (start_scheduler.sh), SKILL.md, README.md.",
+      "modified_files": [
+        "src/mcp_social_server.py",
+        "scripts/install_global.sh",
+        ".agents/skills/social-browser/SKILL.md",
+        "README.md"
+      ]
+    },
+    {
+      "task_id": "T-207",
+      "summary": "Gate 2 clean-room W4 review passed across REV-S2-B1..B7 (0 Critical, 0 Important).",
+      "modified_files": [
+        "docs/02_auto_review.md",
+        ".scratch/review/stage2_gate_result.json"
+      ]
+    }
+  ]
 }
