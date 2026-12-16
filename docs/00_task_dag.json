@@ -1,6 +1,6 @@
 {
   "schema_version": "2.0",
-  "project_version": "v0.2.0",
+  "project_version": "v0.3.0",
   "execution_mode": "FULL_AUTO",
   "current_stage": "STAGE_2",
   "human_gates": {
@@ -9,56 +9,55 @@
   },
   "tasks": [
     {
-      "task_id": "T-201",
+      "task_id": "T-301",
       "stage": "STAGE_2",
-      "title": "Implement caption builder for hashtags and @mentions",
+      "title": "Implement IG caption template engine with single-source validation",
       "worker_role": "W3_CODER",
       "depends_on": [],
       "required_checkpoints": ["CP-1"],
       "isolation": {
         "mode": "GIT_WORKTREE",
         "allowed_paths": [
-          "src/social/__init__.py",
-          "src/social/caption_builder.py"
+          "src/social/template_engine.py",
+          "src/social/__init__.py"
         ],
         "forbidden_paths": []
       },
       "spec_refs": {
-        "fr_ids": ["FR-01", "FR-02"],
-        "ac_ids": ["AC-01", "AC-02", "AC-03"],
-        "ec_ids": ["EC-01", "EC-03", "EC-04", "EC-05"],
-        "nfr_ids": ["NFR-04"]
+        "fr_ids": ["FR-01"],
+        "ac_ids": ["AC-01", "AC-02"],
+        "ec_ids": ["EC-01", "EC-03", "EC-04", "EC-05", "EC-06", "EC-09"],
+        "nfr_ids": ["NFR-05"]
       },
-      "verification_cmd": ".venv/bin/python -m py_compile src/social/__init__.py src/social/caption_builder.py"
+      "verification_cmd": ".venv/bin/python -m py_compile src/social/template_engine.py src/social/__init__.py"
     },
     {
-      "task_id": "T-202",
+      "task_id": "T-302",
       "stage": "STAGE_2",
-      "title": "Implement scheduler models and flock atomic queue store",
+      "title": "Implement event calendar, EXIF, and @handle verifier",
       "worker_role": "W3_CODER",
       "depends_on": [],
       "required_checkpoints": ["CP-1"],
       "isolation": {
         "mode": "GIT_WORKTREE",
         "allowed_paths": [
-          "src/scheduler/__init__.py",
-          "src/scheduler/models.py",
-          "src/scheduler/store.py"
+          "src/social/verifier.py",
+          "config/events_calendar.yaml"
         ],
         "forbidden_paths": []
       },
       "spec_refs": {
-        "fr_ids": ["FR-03"],
-        "ac_ids": [],
-        "ec_ids": ["EC-02", "EC-06", "EC-10", "EC-11", "EC-12"],
-        "nfr_ids": ["NFR-04"]
+        "fr_ids": ["FR-02", "FR-03"],
+        "ac_ids": ["AC-03", "AC-04", "AC-05"],
+        "ec_ids": ["EC-02", "EC-07", "EC-09", "EC-10", "EC-13", "EC-14"],
+        "nfr_ids": ["NFR-03"]
       },
-      "verification_cmd": ".venv/bin/python -m py_compile src/scheduler/__init__.py src/scheduler/models.py src/scheduler/store.py"
+      "verification_cmd": ".venv/bin/python -m py_compile src/social/verifier.py"
     },
     {
-      "task_id": "T-203",
+      "task_id": "T-303",
       "stage": "STAGE_2",
-      "title": "Add SchedulerConfig to src/config.py and config/settings.yaml",
+      "title": "Add VerificationConfig to src/config.py and config/settings.yaml",
       "worker_role": "W3_CODER",
       "depends_on": [],
       "required_checkpoints": ["CP-1"],
@@ -71,19 +70,19 @@
         "forbidden_paths": []
       },
       "spec_refs": {
-        "fr_ids": ["FR-03"],
-        "ac_ids": ["AC-06"],
-        "ec_ids": ["EC-02"],
-        "nfr_ids": ["NFR-01", "NFR-05"]
+        "fr_ids": ["FR-04"],
+        "ac_ids": ["AC-09", "AC-10"],
+        "ec_ids": ["EC-12", "EC-14"],
+        "nfr_ids": ["NFR-05"]
       },
-      "verification_cmd": ".venv/bin/python -c \"from src.config import load_config; c = load_config(); assert c.scheduler.poll_interval_sec <= 15\""
+      "verification_cmd": ".venv/bin/python -c \"from src.config import load_config; c = load_config(); assert c.verification.exif_max_day_diff >= 0\""
     },
     {
-      "task_id": "T-204",
+      "task_id": "T-304",
       "stage": "STAGE_2",
-      "title": "Extend platform adapter and IG web mentions/native schedule",
+      "title": "Add Japanese IG Web UI selectors, profile info, and collaborator invite",
       "worker_role": "W3_CODER",
-      "depends_on": ["T-201", "T-203"],
+      "depends_on": ["T-301", "T-302", "T-303"],
       "required_checkpoints": ["CP-1"],
       "isolation": {
         "mode": "GIT_WORKTREE",
@@ -94,41 +93,43 @@
         "forbidden_paths": []
       },
       "spec_refs": {
-        "fr_ids": ["FR-02", "FR-03"],
-        "ac_ids": ["AC-04", "AC-05", "AC-09"],
-        "ec_ids": ["EC-06", "EC-07", "EC-14"],
-        "nfr_ids": ["NFR-05"]
+        "fr_ids": ["FR-03"],
+        "ac_ids": ["AC-05", "AC-06", "AC-07"],
+        "ec_ids": ["EC-08", "EC-13"],
+        "nfr_ids": ["NFR-04"]
       },
       "verification_cmd": ".venv/bin/python -m py_compile src/platforms/base.py src/platforms/instagram.py"
     },
     {
-      "task_id": "T-205",
+      "task_id": "T-305",
       "stage": "STAGE_2",
-      "title": "Implement background scheduler daemon worker",
+      "title": "Persist collaborator and verification_summary in scheduler models, store, worker",
       "worker_role": "W3_CODER",
-      "depends_on": ["T-202", "T-203"],
+      "depends_on": ["T-303"],
       "required_checkpoints": ["CP-1"],
       "isolation": {
         "mode": "GIT_WORKTREE",
         "allowed_paths": [
+          "src/scheduler/models.py",
+          "src/scheduler/store.py",
           "src/scheduler/worker.py"
         ],
         "forbidden_paths": []
       },
       "spec_refs": {
-        "fr_ids": ["FR-03"],
+        "fr_ids": ["FR-04"],
         "ac_ids": ["AC-08"],
-        "ec_ids": ["EC-08", "EC-09", "EC-11", "EC-13"],
-        "nfr_ids": ["NFR-01"]
+        "ec_ids": ["EC-11", "EC-12"],
+        "nfr_ids": ["NFR-05"]
       },
-      "verification_cmd": ".venv/bin/python -m py_compile src/scheduler/worker.py"
+      "verification_cmd": ".venv/bin/python -m py_compile src/scheduler/models.py src/scheduler/store.py src/scheduler/worker.py"
     },
     {
-      "task_id": "T-206",
+      "task_id": "T-306",
       "stage": "STAGE_2",
-      "title": "Integrate 9-tool MCP server, install_global.sh, SKILL.md, README",
+      "title": "Integrate template/verification into 9-tool MCP, install_global.sh, SKILL, README",
       "worker_role": "W3_CODER",
-      "depends_on": ["T-204", "T-205"],
+      "depends_on": ["T-304", "T-305"],
       "required_checkpoints": ["CP-1"],
       "isolation": {
         "mode": "GIT_WORKTREE",
@@ -141,19 +142,19 @@
         "forbidden_paths": []
       },
       "spec_refs": {
-        "fr_ids": ["FR-04"],
-        "ac_ids": ["AC-06", "AC-07", "AC-10"],
-        "ec_ids": ["EC-12"],
-        "nfr_ids": ["NFR-02", "NFR-05"]
+        "fr_ids": ["FR-01", "FR-02", "FR-03", "FR-04"],
+        "ac_ids": ["AC-09", "AC-10"],
+        "ec_ids": ["EC-12", "EC-13", "EC-14"],
+        "nfr_ids": ["NFR-01", "NFR-05"]
       },
       "verification_cmd": ".venv/bin/python -c \"import asyncio, src.mcp_social_server as s; t = asyncio.run(s.mcp.list_tools()); assert len(t) == 9\""
     },
     {
-      "task_id": "T-207",
+      "task_id": "T-307",
       "stage": "STAGE_2",
       "title": "Automated Gate 2 alignment review by clean W4 reviewer",
       "worker_role": "W4_REVIEWER_TESTER",
-      "depends_on": ["T-206"],
+      "depends_on": ["T-306"],
       "required_checkpoints": ["CP-1"],
       "isolation": {
         "mode": "MAIN_READ_ONLY",

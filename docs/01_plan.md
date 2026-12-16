@@ -1,23 +1,23 @@
-# IG 排程發文、Hashtag 正規化與內文 `@` 標註 — 技術架構與實作計畫 (`v0.2.0`)
+# IG 文案範本、場次/EXIF/`@帳號`校驗暨日文介面支援 — 技術架構與實作計畫 (`v0.3.0`)
 
-## 1. 模組分層與任務拆分 (`T-201` ~ `T-207`)
+## 1. 模組分層與平行 Worktree DAG (`T-301` ~ `T-307`)
 
 | Task ID | Batch | Role | Allowed Paths (嚴格互斥) | 核心介面與職責 |
 | :--- | :--- | :--- | :--- | :--- |
-| **`T-201`** | Batch 1 | `W3_CODER` | `src/social/__init__.py`, `src/social/caption_builder.py` | `CaptionBuildResult`, `normalize_hashtag`, `normalize_hashtags`, `validate_and_normalize_mention`, `normalize_mentions`, `extract_caption_hashtags`, `extract_caption_mentions`, `build_caption`, `segment_caption_for_mentions` |
-| **`T-202`** | Batch 1 | `W3_CODER` | `src/scheduler/__init__.py`, `src/scheduler/models.py`, `src/scheduler/store.py` | `ScheduleMode`, `MentionMode`, `JobStatus`, `ScheduleJob`, `parse_schedule_time`, `ScheduleStore` (`flock` + `0600` 原子寫入 + `.corrupt.{ts}` 備份 + `create_pending_job` / `approve_by_token` / `claim_due_jobs` / `cancel_job` / `retry_job`) |
-| **`T-203`** | Batch 1 | `W3_CODER` | `src/config.py`, `config/settings.yaml` | 新增 `SchedulerConfig` (`enabled`, `default_mode`, `default_timezone`, `poll_interval_sec`, `max_retries`, `retry_backoff_sec`, `queue_file`, `pid_file`, `resolved_queue_file`, `resolved_pid_file`) 並掛載至 `AppConfig.scheduler` |
-| **`T-204`** | Batch 2 | `W3_CODER` | `src/platforms/base.py`, `src/platforms/instagram.py` | 擴充 `stage_post` 新參數（完全向後相容）；整合 `build_caption` 與 `segment_caption_for_mentions`；實作 `_type_caption_with_mentions`（`<=1.5s` 精確點擊 / `Escape` 降級）與 `_configure_ig_native_schedule`（`+20m~+75d`、個人帳號偵測、停在 Schedule 前截圖）；更新 `publish_staged` 支援 `ig_native` token |
-| **`T-205`** | Batch 2 | `W3_CODER` | `src/scheduler/worker.py` | 實作 `ScheduleWorker`（`process_due_jobs_once`, `run_forever`, PID 管理、`MediaGuard` 複驗、`check_session` 風控轉 `PAUSED_AUTH_REQUIRED`、失敗退避重試上限 `2` 次）與 `python -m src.scheduler.worker [--once] [--status]` CLI |
-| **`T-206`** | Batch 3 | `W3_CODER` | `src/mcp_social_server.py`, `scripts/install_global.sh`, `.agents/skills/social-browser/SKILL.md`, `README.md` | MCP 維持 9 工具（擴充 `social_stage_post`、更新 `social_publish_staged` 雙路由 `sch_*` 與即時發佈、新增 `social_schedule_manage`）；`install_global.sh` 新增 `start_scheduler.sh`、全域設定與 Skill 同步；更新 SKILL 與 README |
-| **`T-207`** | Gate 2 | `W4_REVIEWER_TESTER` | `docs/02_auto_review.md`, `.scratch/review/stage2_gate_result.json` | 乾淨上下文執行 `prepare-review --stage 2` 自動對齊審查（0 Critical / 0 Important ➔ `CP-2`） |
+| **`T-301`** | Batch 1 | `W3_CODER` | `src/social/template_engine.py`, `src/social/__init__.py` | `TemplateRenderResult`, `load_template`, `list_templates`, `parse_english_month_abbr`, `validate_template_date`, `render_template`；強制 SSOT、`{`/`}` 殘留掃描、日曆合法性、欄位型別/正則與 `build_caption()` 整合 |
+| **`T-302`** | Batch 1 | `W3_CODER` | `src/social/verifier.py`, `config/events_calendar.yaml` | `VerificationReport`, `load_events_calendar`, `load_known_handles`, `verify_event_calendar_and_hashtags`, `read_image_exif_date`, `verify_media_exif_against_date`, `verify_handles`, `run_pre_stage_verification`；含 `config/events_calendar.yaml` (`FF46`–`FF48`, `CWT68`–`CWT69`, `PF41`–`PF42`) |
+| **`T-303`** | Batch 1 | `W3_CODER` | `src/config.py`, `config/settings.yaml` | 新增 `VerificationConfig` (`templates_dir`, `events_calendar_path`, `known_handles_path`, `verify_before_stage`, `strict_verify`, `exif_max_day_diff`, `handle_check_timeout_sec`) 與解析方法並掛載至 `AppConfig.verification` |
+| **`T-304`** | Batch 2 | `W3_CODER` | `src/platforms/base.py`, `src/platforms/instagram.py` | 擴充 `stage_post(..., collaborator=None)`；補齊日文 IG Web 選擇器（`作成`, `投稿`, `次へ`, `シェア`, `スケジュール`, `詳細設定`, `この投稿を予約する`, `キャプションを入力` 等）與日文登入/成功狀態偵測；擴充 `read_content("@handle")` 回傳 `profile_exists`/`not_found`/`display_name`/`bio_summary`；實作 `_configure_collaborator`（`<=1.5s` 精確匹配或 `Escape` 降級回報 `manual_required`） |
+| **`T-305`** | Batch 2 | `W3_CODER` | `src/scheduler/models.py`, `src/scheduler/store.py`, `src/scheduler/worker.py` | `ScheduleJob` 與 `ScheduleStore.create_pending_job` 新增選填 `collaborator` 與 `verification_summary`；`ScheduleWorker._build_stage_kwargs` 轉傳 `collaborator` 且保留原始渲染文案不重渲染 |
+| **`T-306`** | Batch 3 | `W3_CODER` | `src/mcp_social_server.py`, `scripts/install_global.sh`, `.agents/skills/social-browser/SKILL.md`, `README.md` | 維持 9 MCP 工具（描述 `<=320` 字）並擴充 `social_stage_post` 支援 `template_id`, `template_vars`, `collaborator`, `verify_before_stage` 回傳 `verification_report`；`install_global.sh` 同步 `templates/` 與 `config/events_calendar.yaml`；更新 `SKILL.md` 與 `README.md` |
+| **`T-307`** | Gate 2 | `W4_REVIEWER_TESTER` | `docs/02_auto_review.md`, `.scratch/review/stage2_gate_result.json` | 乾淨上下文執行 `prepare-review --stage 2` 自動對齊審查（0 Critical / 0 Important ➔ `CP-2`） |
 
-## 2. 關鍵安全與相容性設計
+## 2. 關鍵安全與向後相容設計
 
-1. **兩階段安全門鎖不變**：
-   - `local_queue` 排程產生 `sch_*` token 並於 `screenshots_dir` 儲存預覽圖；未呼叫 `social_publish_staged(confirm_token)` 前僅為 `PENDING_APPROVAL`，`ScheduleWorker` 絕不會執行。
-   - `ig_native` 排程於 IG Modal 填妥日期時間並停在「排程 / Schedule」按鈕前截圖回傳 `confirm_token`，待人類確認後才點擊。
-2. **風控與認證零繞過**：
-   - 任何登入頁或 2FA 驗證觸發 `PAUSED_AUTH_REQUIRED` 並保留工作項目待人工介入後以 `retry` 恢復。
-3. **`src/browser/guards.py` 鎖定不動**：
-   - 所有佇列與排程 token 管理封裝於 `ScheduleStore`，`ig_native` 狀態封裝於 `InstagramWebAdapter`，不更改既有 `PublishApprovalStore` 介面。
+1. **兩階段確認門鎖不變**：
+   - `social_stage_post` 即使整合範本與校驗，仍僅回傳 `verification_report` + 預覽截圖 + 單次 `confirm_token`，必須由人類明確確認後呼叫 `social_publish_staged(confirm_token)` 才真正發佈或排程。
+2. **風控與驗證零繞過**：
+   - 預檢 `@handle` 時若遇 `login_required` 或 `human_verification_required`，立即暫停回傳人工介入狀態，不繼續後續操作。
+3. **無痛向後相容 (`EC-12`)**：
+   - 未傳 `template_id` 時 `social_stage_post(media_paths, caption, ...)` 與所有既有參數、測試契約完全相容。
+   - `src/browser/guards.py` 與 `src/gemini_bridge.py` 維持唯讀不改動。

@@ -3,10 +3,10 @@
 ## R1 歧義掃描結論
 - **狀態**：`PASS`（0 模糊詞）
 - **查核項目**：
-  - `FR-01` 明確量化 `<= 30` Hashtags、`<= 2,200` 字元、`"block"` (`\n\n`) 與 `"inline"` (` `) 格式、Unicode `\w` 與大小寫無關去重。
-  - `FR-02` 明確量化正則 `^[A-Za-z0-9._]{1,30}$`、禁止 `@@` / `..` / 結尾 `.`、上限 `<= 20`、typeahead 等候 `<= 1.5s`。
-  - `FR-03` 明確量化 `0600`、`fcntl.flock`、最多重試 `2` 次、`ig_native` 區間 `+20 分鐘 ~ +75 天`。
-  - `FR-04` 明確量化 MCP 工具數 `9`、每項描述 `<= 320` 字元。
+  - `FR-01` 明確量化 `<= 30` Hashtags、`<= 20` `@mentions`、`<= 2,200` 字元、`^[A-Za-z]{1,8}[0-9]{1,4}$` 與 `{`/`}` 殘留檢核。
+  - `FR-02` 明確量化 `exif_max_day_diff` 預設 `1` 天、無 EXIF 標註 `exif_status="missing"`、`strict_verify=true` 阻擋門檻。
+  - `FR-03` 明確量化帳號預檢逾時 `<= 5.0s`、協作者 typeahead 等候 `<= 1.5s`（逾時按 `Escape` 收合並回報 `manual_required`）、日文 IG Web 介面選擇器清單。
+  - `FR-04` 明確量化 MCP 工具數維持 `9` 個（`<= 10`）、單工具描述 `<= 320` 字元。
 
 ## R2 7 大類邊界覆蓋結論
 - **狀態**：`PASS`（7 類 14 項 `EC-01` ~ `EC-14` 覆蓋率 100%）
@@ -19,11 +19,11 @@
   7. 權限/風控：`EC-13`, `EC-14`
 
 ## L1 Brain 保守預設決策紀錄
-1. **`tests/test_guards_and_bridge.py` 第 7 項調整**：依 `FR-04` 需求擴增第 9 個工具 `social_schedule_manage` 後，同步將既有第 7 項斷言由 8 工具更新為精確 9 工具清單，維持 7 項全過且完全保留向後相容性。
-2. **本地排程預覽圖生成策略**：`local_queue` 預定排程於 `social_stage_post` 階段無須啟動瀏覽器操作 IG Modal，直接透過 Pillow 生成縮圖預覽（若為影片或不支援格式則安全複製占位預覽），兼顧速度與兩階段預覽確認需求。
-3. **時區預設**：未標註時區之 `schedule_at` 一律依 `Asia/Taipei` 解析後轉換並儲存為具時區資訊 ISO-8601。
+1. **軟性校驗預設不無故阻擋發文**：無 EXIF（`exif_status="missing"`）或行事曆查無場次（`calendar_status="unknown_event"`）或帳號查核超時（`timeout_unverified`）於 `strict_verify=false` 預設模式下均產生結構化 `verification_report` 警示供兩階段人工確認；格式錯誤與 YAML 損毀則強制拋 `GuardError`。
+2. **`social_stage_post` 參數向後相容**：新增 `template_id`、`template_vars`、`collaborator`、`verify_before_stage=True` 四項選填參數，未傳 `template_id` 時與 `v0.2.0` 完全相容。
+3. **排程佇列不重渲染**：`ScheduleStore` 保存已渲染 `caption`、`collaborator` 與 `verification_summary`，`ScheduleWorker` 到期僅轉傳 `collaborator` 而不重跑範本渲染。
 
 ## R3 Clean-Room 冷讀審查紀錄
 - **審查 ID**：`REV-STAGE1-R3`（透過 `prepare-review --stage 1` 派發乾淨上下文 `W4_REVIEWER_TESTER`）
 - **判定**：`PASS`（`blocking_count: 0`）
-- **查核摘要**：33 項條文（`FR-01`~`FR-04`、`AC-01`~`AC-10`、`EC-01`~`EC-14`、`NFR-01`~`NFR-05`）全數量化無歧義、`00_task_dag.json` 雙向追溯 100% 完整、兩階段安全鎖與 9 工具預算零矛盾。
+- **查核摘要**：33 項條文（`FR-01`~`FR-04`、`AC-01`~`AC-10`、`EC-01`~`EC-14`、`NFR-01`~`NFR-05`）全數量化無歧義、`00_task_dag.json`（`T-301`~`T-307`）無環相依且同批互斥、9 工具 MCP（`<= 320` 字元）與兩階段確認完整保留。
