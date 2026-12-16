@@ -77,3 +77,13 @@ social:
   action_delay_min_sec: 0.6
   action_delay_max_sec: 1.5
   screenshots_dir: "./.runtime/screenshots"
+
+scheduler:
+  enabled: true
+  default_mode: "local_queue"
+  default_timezone: "Asia/Taipei"
+  poll_interval_sec: 15
+  max_retries: 2
+  retry_backoff_sec: 30
+  queue_file: "~/.local-agent-up/runtime/schedule_queue.json"
+  pid_file: "~/.local-agent-up/runtime/scheduler.pid"
