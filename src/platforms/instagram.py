@@ -17,20 +17,21 @@ from src.social.caption_builder import (
     build_caption,
     extract_caption_mentions,
     segment_caption_for_mentions,
+    validate_and_normalize_mention,
 )
 
 IG_HOME_URL = "https://www.instagram.com/"
 
-# Bilingual (English + Traditional Chinese) ARIA & button labels for Instagram Web.
-CREATE_LABELS = ["New post", "Create", "新貼文", "建立"]
-POST_SUBMENU_LABELS = ["Post", "貼文"]
-NEXT_LABELS = ["Next", "下一步"]
-SHARE_LABELS = ["Share", "分享"]
-SCHEDULE_LABELS = ["Schedule", "排程"]
-ADVANCED_SETTINGS_LABELS = ["Advanced settings", "進階設定"]
-CROP_BUTTON_LABELS = ["Select crop", "選擇裁切比例", "裁切"]
+# Multilingual (English + Traditional Chinese + Japanese) ARIA & button labels for Instagram Web.
+CREATE_LABELS = ["New post", "Create", "新貼文", "建立", "作成", "新規投稿", "新しい投稿"]
+POST_SUBMENU_LABELS = ["Post", "貼文", "投稿"]
+NEXT_LABELS = ["Next", "下一步", "次へ"]
+SHARE_LABELS = ["Share", "分享", "シェア"]
+SCHEDULE_LABELS = ["Schedule", "排程", "スケジュール", "予約投稿"]
+ADVANCED_SETTINGS_LABELS = ["Advanced settings", "進階設定", "詳細設定"]
+CROP_BUTTON_LABELS = ["Select crop", "選擇裁切比例", "裁切", "切り抜きを選択", "サイズを選択"]
 CROP_OPTION_MAP: dict[str, list[str]] = {
-    "original": ["Original", "原圖", "原始尺寸"],
+    "original": ["Original", "原圖", "原始尺寸", "元のサイズ", "オリジナル"],
     "1:1": ["1:1"],
     "4:5": ["4:5"],
     "16:9": ["16:9"],
@@ -41,20 +42,70 @@ MENTION_OPTION_SELECTORS = [
     'ul[role="listbox"] li',
     '[role="listbox"] [role="option"]',
 ]
+COLLABORATOR_BUTTON_LABELS = [
+    "Add collaborators",
+    "Invite collaborator",
+    "Invite collaborators",
+    "共同投稿者",
+    "コラボレーターを招待",
+    "コラボレーター",
+    "新增協作者",
+    "邀請協作者",
+]
+TAG_PEOPLE_BUTTON_LABELS = [
+    "Tag people",
+    "タグ付け",
+    "標註用戶",
+    "標註人物",
+]
+COLLABORATOR_INPUT_SELECTORS = [
+    'input[placeholder*="collaborator" i]',
+    'input[aria-label*="collaborator" i]',
+    'input[placeholder*="Search" i]',
+    'input[aria-label*="Search" i]',
+    'input[placeholder*="コラボレーター"]',
+    'input[aria-label*="コラボレーター"]',
+    'input[placeholder*="共同投稿者"]',
+    'input[aria-label*="共同投稿者"]',
+    'input[placeholder*="協作者"]',
+    'input[aria-label*="協作者"]',
+    'input[placeholder*="検索"]',
+    'input[placeholder*="搜尋"]',
+]
+COLLABORATOR_DONE_LABELS = ["Done", "完了", "完成"]
 SCHEDULE_TOGGLE_SELECTORS = [
     'input[type="checkbox"][aria-label*="Schedule this post" i]',
     'input[type="checkbox"][aria-label*="排程這則貼文"]',
+    'input[type="checkbox"][aria-label*="この投稿を予約する"]',
     '[role="switch"][aria-label*="Schedule this post" i]',
     '[role="switch"][aria-label*="排程這則貼文"]',
+    '[role="switch"][aria-label*="この投稿を予約する"]',
     'button[role="switch"]:has-text("Schedule this post")',
     'button[role="switch"]:has-text("排程這則貼文")',
+    'button[role="switch"]:has-text("この投稿を予約する")',
+    'button[role="switch"]:has-text("日時指定")',
     'label:has-text("Schedule this post")',
     'label:has-text("排程這則貼文")',
+    'label:has-text("この投稿を予約する")',
+    'label:has-text("日時指定")',
     '[role="checkbox"]:has-text("Schedule this post")',
     '[role="checkbox"]:has-text("排程這則貼文")',
+    '[role="checkbox"]:has-text("この投稿を予約する")',
     'span:has-text("Schedule this post")',
     'span:has-text("排程這則貼文")',
+    'span:has-text("この投稿を予約する")',
+    'span:has-text("日時指定")',
+    'span:has-text("投稿を予約")',
 ]
+_PROFILE_NOT_FOUND_MARKERS = (
+    "sorry, this page isn't available",
+    "page isn't available",
+    "profile isn't available",
+    "このページはご利用いただけません",
+    "リンクに問題があるか、ページが削除された可能性があります",
+    "很抱歉，此頁面無法使用",
+    "此頁面無法使用",
+)
 _AT_TOKEN_RE = re.compile(r"@([A-Za-z0-9._]+)")
 
 
@@ -173,8 +224,12 @@ class InstagramWebAdapter(SocialPlatformAdapter):
                 "message": "Authenticated Instagram session is active.",
             }
 
-        # Fallback: check if login CTA appears
-        if "log in" in body_text and "sign up" in body_text:
+        # Fallback: check if login CTA appears (EN, JA, ZH-TW)
+        if (
+            ("log in" in body_text and "sign up" in body_text)
+            or ("ログイン" in body_text and "登録する" in body_text)
+            or ("登入" in body_text and "註冊" in body_text)
+        ):
             return {
                 "platform": self.platform_name,
                 "status": "login_required",
@@ -242,6 +297,31 @@ class InstagramWebAdapter(SocialPlatformAdapter):
                 """(limit) => {
                   const header = document.querySelector('header');
                   const headerText = header ? header.innerText.replace(/\\s+/g, ' ').trim().slice(0, 500) : '';
+                  const bodyText = (document.body ? document.body.innerText : '').replace(/\\s+/g, ' ').trim().slice(0, 800);
+                  const rawHeaderLines = header
+                    ? (header.innerText || '').split(/\\n+/).map(s => s.trim()).filter(Boolean)
+                    : [];
+                  let displayName = '';
+                  const titleStr = document.title || '';
+                  const titleMatch = titleStr.match(/^(.+?)\\s*\\(@[^)]+\\)/);
+                  if (titleMatch && titleMatch[1]) {
+                    displayName = titleMatch[1].trim();
+                  }
+                  if (!displayName && header) {
+                    const h1 = header.querySelector('h1');
+                    if (h1 && h1.innerText) {
+                      displayName = h1.innerText.trim();
+                    }
+                  }
+                  if (!displayName && rawHeaderLines.length > 0) {
+                    displayName = rawHeaderLines[0].slice(0, 120);
+                  }
+                  const bioSummary = rawHeaderLines
+                    .filter(line => line !== displayName)
+                    .join(' ')
+                    .replace(/\\s+/g, ' ')
+                    .trim()
+                    .slice(0, 300);
                   const postLinks = Array.from(document.querySelectorAll('a[href*="/p/"], a[href*="/reel/"]'))
                     .slice(0, limit)
                     .map((a, idx) => {
@@ -252,15 +332,72 @@ class InstagramWebAdapter(SocialPlatformAdapter):
                         alt: img ? (img.getAttribute('alt') || '').slice(0, 200) : ''
                       };
                     });
-                  return { header_summary: headerText, posts: postLinks };
+                  const notFoundMarkers = [
+                    "sorry, this page isn't available",
+                    "page isn't available",
+                    "profile isn't available",
+                    "このページはご利用いただけません",
+                    "リンクに問題があるか、ページが削除された可能性があります",
+                    "很抱歉，此頁面無法使用",
+                    "此頁面無法使用",
+                  ];
+                  const combinedLower = `${headerText} ${bodyText} ${titleStr}`.toLowerCase();
+                  const isNotFound = notFoundMarkers.some(m => combinedLower.includes(m));
+                  const profileExists = !isNotFound && (Boolean(headerText) || postLinks.length > 0);
+                  return {
+                    profile_exists: profileExists,
+                    not_found: isNotFound,
+                    display_name: isNotFound ? '' : displayName,
+                    bio_summary: isNotFound ? '' : bioSummary,
+                    body_excerpt: bodyText,
+                    header_summary: headerText,
+                    posts: postLinks,
+                  };
                 }""",
                 clamped_limit,
             )
+            raw_data = profile_data if isinstance(profile_data, dict) else {}
+            header_summary = str(raw_data.get("header_summary") or "").strip()
+            body_excerpt = str(raw_data.get("body_excerpt") or "").strip()
+            display_name = str(raw_data.get("display_name") or "").strip()
+            bio_summary = str(raw_data.get("bio_summary") or "").strip()
+            posts = raw_data.get("posts")
+            if not isinstance(posts, list):
+                posts = []
+
+            combined_lower = f"{header_summary} {body_excerpt}".lower()
+            detected_not_found = (
+                raw_data.get("not_found") is True
+                or raw_data.get("profile_exists") is False
+                or any(marker in combined_lower for marker in _PROFILE_NOT_FOUND_MARKERS)
+            )
+            if detected_not_found:
+                profile_exists = False
+                not_found = True
+                display_name = ""
+                bio_summary = ""
+            else:
+                not_found = False
+                if "profile_exists" in raw_data:
+                    profile_exists = bool(raw_data["profile_exists"])
+                else:
+                    profile_exists = bool(header_summary or display_name or posts)
+                if not display_name and header_summary:
+                    display_name = header_summary.splitlines()[0].strip()[:120]
+                if not bio_summary and header_summary:
+                    bio_summary = header_summary[:300]
+
             return {
                 "platform": self.platform_name,
                 "target": f"@{handle}",
                 "url": page.url,
-                **profile_data,
+                "profile_exists": profile_exists,
+                "not_found": not_found,
+                "display_name": display_name,
+                "bio_summary": bio_summary,
+                "body_excerpt": body_excerpt,
+                "header_summary": header_summary,
+                "posts": posts,
             }
 
         if "instagram.com/p/" in target_clean or "instagram.com/reel/" in target_clean:
@@ -442,6 +579,7 @@ class InstagramWebAdapter(SocialPlatformAdapter):
                 'input[type="time"]',
                 'input[aria-label*="time" i]',
                 'input[aria-label*="時間"]',
+                'input[aria-label*="時刻"]',
             ],
             timeout_ms=2000,
         )
@@ -469,6 +607,80 @@ class InstagramWebAdapter(SocialPlatformAdapter):
 
         return {"available": True, "scheduled_for": target_dt.isoformat()}
 
+    async def _configure_collaborator(
+        self,
+        page: Page,
+        dialog: Locator,
+        collaborator: str,
+    ) -> str:
+        """Invite a collaborator by exact handle match (<=1.5s), or return 'manual_required'."""
+        handle = validate_and_normalize_mention(collaborator).lstrip("@")
+
+        collab_btn = await _find_first_visible(
+            dialog, _button_selectors(COLLABORATOR_BUTTON_LABELS), timeout_ms=1500
+        )
+        opened_tag_people = False
+        if collab_btn is None:
+            tag_btn = await _find_first_visible(
+                dialog, _button_selectors(TAG_PEOPLE_BUTTON_LABELS), timeout_ms=1200
+            )
+            if tag_btn is not None:
+                opened_tag_people = True
+                await tag_btn.click()
+                await human_jitter(0.3, 0.6)
+                collab_btn = await _find_first_visible(
+                    dialog, _button_selectors(COLLABORATOR_BUTTON_LABELS), timeout_ms=1500
+                )
+                if collab_btn is None:
+                    collab_btn = await _find_first_visible(
+                        page, _button_selectors(COLLABORATOR_BUTTON_LABELS), timeout_ms=1000
+                    )
+
+        if collab_btn is None:
+            if opened_tag_people:
+                await page.keyboard.press("Escape")
+            return "manual_required"
+
+        await collab_btn.click()
+        await human_jitter(0.3, 0.6)
+
+        search_input = await _find_first_visible(
+            dialog, COLLABORATOR_INPUT_SELECTORS, timeout_ms=1500
+        )
+        if search_input is None:
+            search_input = await _find_first_visible(
+                page, COLLABORATOR_INPUT_SELECTORS, timeout_ms=1000
+            )
+        if search_input is None:
+            await page.keyboard.press("Escape")
+            return "manual_required"
+
+        await search_input.click()
+        await page.keyboard.insert_text(handle)
+
+        matched_opt = await self._find_matching_mention_option(
+            page=page,
+            dialog=dialog,
+            handle=handle,
+            typeahead_timeout_ms=1500,
+        )
+        if matched_opt is None:
+            await page.keyboard.press("Escape")
+            return "manual_required"
+
+        await matched_opt.click()
+        await human_jitter(0.3, 0.6)
+        done_selectors = _exact_button_selectors(COLLABORATOR_DONE_LABELS) + _button_selectors(
+            COLLABORATOR_DONE_LABELS
+        )
+        done_btn = await _find_first_visible(dialog, done_selectors, timeout_ms=1000)
+        if done_btn is None:
+            done_btn = await _find_first_visible(page, done_selectors, timeout_ms=500)
+        if done_btn is not None:
+            await done_btn.click()
+            await human_jitter(0.3, 0.6)
+        return "invited"
+
     async def stage_post(
         self,
         media_paths: list[str],
@@ -482,8 +694,9 @@ class InstagramWebAdapter(SocialPlatformAdapter):
         mention_mode: str = "typeahead",
         schedule_at: str | None = None,
         schedule_mode: str = "local_queue",
+        collaborator: str | None = None,
     ) -> dict[str, Any]:
-        # 1. Validate/build caption, modes, schedule time, and media files BEFORE touching browser
+        # 1. Validate/build caption, modes, collaborator, schedule time, and media files BEFORE touching browser
         built = build_caption(
             caption=caption,
             hashtags=hashtags,
@@ -491,6 +704,10 @@ class InstagramWebAdapter(SocialPlatformAdapter):
             mentions=mentions,
         )
         final_caption = built.caption
+
+        normalized_collab: str | None = None
+        if collaborator is not None:
+            normalized_collab = validate_and_normalize_mention(collaborator)
 
         if mention_mode not in {"typeahead", "plain"}:
             raise GuardError(
@@ -586,9 +803,12 @@ class InstagramWebAdapter(SocialPlatformAdapter):
         caption_selectors = [
             'div[role="textbox"][aria-label*="caption" i]',
             'div[role="textbox"][aria-label*="說明文字"]',
+            'div[role="textbox"][aria-label*="キャプションを入力"]',
+            'div[role="textbox"][aria-label*="キャプション"]',
             'div[contenteditable="true"][role="textbox"]',
             'textarea[aria-label*="caption" i]',
             'textarea[aria-label*="說明文字"]',
+            'textarea[aria-label*="キャプション"]',
         ]
         caption_box = await _find_first_visible(dialog, caption_selectors, timeout_ms=6000)
         if caption_box is None:
@@ -612,7 +832,13 @@ class InstagramWebAdapter(SocialPlatformAdapter):
         if location:
             loc_input = await _find_first_visible(
                 dialog,
-                ['input[name="creation-location-input"]', 'input[placeholder*="location" i]', 'input[placeholder*="地點"]'],
+                [
+                    'input[name="creation-location-input"]',
+                    'input[placeholder*="location" i]',
+                    'input[placeholder*="地點"]',
+                    'input[placeholder*="場所"]',
+                    'input[aria-label*="場所"]',
+                ],
                 timeout_ms=2000,
             )
             if loc_input is not None:
@@ -623,20 +849,34 @@ class InstagramWebAdapter(SocialPlatformAdapter):
         # 10. Optional Alt Text (Accessibility)
         if alt_text:
             acc_btn = await _find_first_visible(
-                dialog, _button_selectors(["Accessibility", "無障礙功能"]), timeout_ms=2000
+                dialog, _button_selectors(["Accessibility", "無障礙功能", "アクセシビリティ"]), timeout_ms=2000
             )
             if acc_btn is not None:
                 await acc_btn.click()
                 await human_jitter(0.4, 0.8)
                 alt_input = await _find_first_visible(
                     dialog,
-                    ['input[placeholder*="alt text" i]', 'input[placeholder*="替代文字"]'],
+                    [
+                        'input[placeholder*="alt text" i]',
+                        'input[placeholder*="替代文字"]',
+                        'input[placeholder*="代替テキスト"]',
+                        'input[aria-label*="代替テキスト"]',
+                    ],
                     timeout_ms=2000,
                 )
                 if alt_input is not None:
                     await alt_input.click()
                     await page.keyboard.insert_text(alt_text)
                     await human_jitter(0.3, 0.6)
+
+        # 10b. Optional Collaborator invite
+        collab_status: str | None = None
+        if normalized_collab is not None:
+            collab_status = await self._configure_collaborator(
+                page=page,
+                dialog=dialog,
+                collaborator=normalized_collab,
+            )
 
         # 11. Optional IG native schedule flow (STOP BEFORE SCHEDULE)
         if target_dt is not None:
@@ -662,7 +902,7 @@ class InstagramWebAdapter(SocialPlatformAdapter):
                 screenshot_path=shot["screenshot_path"],
             )
             self._native_scheduled_tokens.add(staged.token)
-            return {
+            res: dict[str, Any] = {
                 "platform": self.platform_name,
                 "status": "staged_pending_confirmation",
                 "confirm_token": staged.token,
@@ -679,6 +919,10 @@ class InstagramWebAdapter(SocialPlatformAdapter):
                     "Inspect the screenshot and call social_publish_staged(confirm_token) only after user confirmation."
                 ),
             }
+            if normalized_collab is not None:
+                res["collaborator"] = normalized_collab
+                res["collaborator_status"] = collab_status
+            return res
 
         # 12. STOP BEFORE SHARE — capture preview screenshot and issue confirmation token
         shot = await self.controller.screenshot("ig_staged_preview")
@@ -689,7 +933,7 @@ class InstagramWebAdapter(SocialPlatformAdapter):
             screenshot_path=shot["screenshot_path"],
         )
 
-        return {
+        res = {
             "platform": self.platform_name,
             "status": "staged_pending_confirmation",
             "confirm_token": staged.token,
@@ -704,6 +948,10 @@ class InstagramWebAdapter(SocialPlatformAdapter):
                 "Inspect the screenshot and call social_publish_staged(confirm_token) only after user confirmation."
             ),
         }
+        if normalized_collab is not None:
+            res["collaborator"] = normalized_collab
+            res["collaborator_status"] = collab_status
+        return res
 
     async def publish_staged(self, confirm_token: str) -> dict[str, Any]:
         staged = self.approvals.consume(confirm_token)
@@ -733,6 +981,9 @@ class InstagramWebAdapter(SocialPlatformAdapter):
                 'text=/已排程你的貼文/',
                 'text=/已排程你的連續短片/',
                 'text=/已排程貼文/',
+                'text=/投稿が予約されました/',
+                'text=/リール動画が予約されました/',
+                'text=/予約されました/',
             ]
             confirmed = await _find_first_visible(page, scheduled_selectors, timeout_ms=45_000)
             shot = await self.controller.screenshot("ig_scheduled")
@@ -766,6 +1017,9 @@ class InstagramWebAdapter(SocialPlatformAdapter):
             'text=/Your reel has been shared/i',
             'text=/已分享你的貼文/',
             'text=/已分享你的連續短片/',
+            'text=/投稿がシェアされました/',
+            'text=/リール動画がシェアされました/',
+            'text=/シェアされました/',
         ]
         confirmed = await _find_first_visible(page, success_selectors, timeout_ms=45_000)
         shot = await self.controller.screenshot("ig_published")

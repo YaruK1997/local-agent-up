@@ -33,6 +33,7 @@ class SocialPlatformAdapter(ABC):
         mention_mode: str = "typeahead",
         schedule_at: str | None = None,
         schedule_mode: str = "local_queue",
+        collaborator: str | None = None,
     ) -> dict[str, Any]:
         """Upload media, configure crop/caption, pause before publishing, and return preview + confirm_token."""
 
