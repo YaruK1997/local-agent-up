@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "execution_mode": "FULL_AUTO",
-  "last_good_checkpoint": "CP-2",
+  "last_good_checkpoint": "CP-3",
   "total_rollbacks": 0,
   "rollback_history": [],
   "checkpoints": [
@@ -62,9 +62,9 @@
     {
       "name": "CP-3",
       "stage": "STAGE_3B",
-      "git_tag": "cp/CP-3-20261217_023155",
-      "commit_sha": "a28cebb6e4088b43ab92b33e77b0b6b0786f6282",
-      "created_at": "2026-12-17T02:31:55+00:00",
+      "git_tag": "cp/CP-3-20261217_092740",
+      "commit_sha": "fb8688c43a3654c8d21785250f26dff4f2f0b072",
+      "created_at": "2026-12-17T09:27:40+00:00",
       "rollback_count": 0,
       "snapshot_dir": ".scratch/checkpoints/CP-3",
       "snapshot_files": [
@@ -75,7 +75,7 @@
         "gates.yml",
         "docs/cache/"
       ],
-      "verification_note": "Stage 3B Exit 0: global 86.4%, core >=90%, EC 100%, R3 dual-run + W4 review passed"
+      "verification_note": "v0.5.0 Stage 3B Exit 0: R1 coverage, R2 EC 100%, R3 dual-run all PASS"
     },
     {
       "name": "CP-4",
