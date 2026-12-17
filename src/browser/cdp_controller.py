@@ -114,7 +114,7 @@ class ChromeCDPController:
         self._page: Page | None = None
 
     def _resolve_cdp_url(self) -> str:
-        """Resolve Docker service hostnames to IPv4 so Chromium CDP accepts the Host header."""
+        """Resolve non-IP hostnames to IPv4 so Chromium CDP accepts the Host header."""
         host = self.cfg.browser.cdp_host.strip()
         if host.lower() in {"127.0.0.1", "localhost"}:
             return self.cfg.browser.cdp_url
@@ -146,8 +146,9 @@ class ChromeCDPController:
         if not await self.is_cdp_reachable():
             raise RuntimeError(
                 f"Cannot reach Chrome CDP at {cdp_url} (configured: {self.cfg.browser.cdp_url}). "
-                "請執行 `agy-daemon up social` (run `agy-daemon up social`) to start the browser container, "
-                "and open http://127.0.0.1:6080 (noVNC) to complete login or 2FA manually."
+                "請執行 `agy-daemon up social` (run `agy-daemon up social`) 啟動本機專用 Chrome 視窗，"
+                "並於該可見的本機 Chrome 視窗手動完成登入或 2FA "
+                "(complete login or 2FA in the visible local Chrome window)."
             )
 
         if self._pw is None:
