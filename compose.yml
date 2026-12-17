@@ -1,0 +1,165 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-app-volumes: &app-volumes
+  - ./data/media_inbox:/app/media_inbox
+  - ./data/runtime:/app/runtime
+  - ./templates:/app/templates:ro
+  - ./config:/app/config:ro
+
+x-app-env: &app-env
+  LOCAL_AGENT_CONFIG: /app/config/settings.yaml
+  LOCAL_AGENT_DATA_DIR: /app
+  BRIDGE_HOST: "0.0.0.0"
+  BRIDGE_PORT: "8090"
+  LLAMA_HOST: ${LLAMA_HOST:-llama}
+  LLAMA_PORT: ${LLAMA_PORT:-8080}
+  LLAMA_BASE_URL: ${LLAMA_BASE_URL:-}
+  LLAMA_MODEL_ALIAS: ${LLAMA_MODEL_ALIAS:-gemma-4-e4b-it}
+  CHROME_CDP_HOST: ${CHROME_CDP_HOST:-chrome}
+  CHROME_CDP_PORT: ${CHROME_CDP_PORT:-9222}
+
+networks:
+  local-agent-net:
+    name: local-agent-net
+    driver: bridge
+
+services:
+  llama:
+    profiles: ["llm", "all"]
+    image: ${LLAMA_IMAGE:-ghcr.io/ggml-org/llama.cpp:server}
+    expose:
+      - "8080"
+    mem_limit: ${LLAMA_MEM_LIMIT:-10g}
+    volumes:
+      - ./data/models:/models
+    environment:
+      LLAMA_CACHE: /models
+      HF_HOME: /models/hf
+    command:
+      - "-hf"
+      - "${LLAMA_HF_REPO:-ggml-org/gemma-4-E4B-it-GGUF:Q8_0}"
+      - "--alias"
+      - "${LLAMA_MODEL_ALIAS:-gemma-4-e4b-it}"
+      - "--jinja"
+      - "--mmproj-auto"
+      - "-c"
+      - "${LLAMA_CTX_SIZE:-32768}"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8080"
+    networks:
+      - local-agent-net
+    logging: *default-logging
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "if command -v curl >/dev/null 2>&1; then curl -sf http://127.0.0.1:8080/health; else bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080'; fi",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+  bridge:
+    profiles: ["llm", "all"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: local-agent-up:latest
+    ports:
+      - "127.0.0.1:${BRIDGE_PORT:-8090}:8090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    mem_limit: ${BRIDGE_MEM_LIMIT:-1g}
+    volumes: *app-volumes
+    environment: *app-env
+    depends_on:
+      llama:
+        condition: service_started
+    networks:
+      - local-agent-net
+    logging: *default-logging
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=2)",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  chrome:
+    profiles: ["social", "all"]
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.chrome
+    image: local-agent-up-chrome:latest
+    shm_size: "2gb"
+    mem_limit: ${CHROME_MEM_LIMIT:-2g}
+    ports:
+      - "127.0.0.1:${NOVNC_PORT:-6080}:6080"
+    expose:
+      - "9222"
+    environment:
+      VNC_PASSWORD: ${VNC_PASSWORD:-}
+      CHROME_START_URL: ${CHROME_START_URL:-https://www.instagram.com/}
+    volumes:
+      - ./data/chrome-profile:/home/appuser/chrome-profile
+    networks:
+      - local-agent-net
+    logging: *default-logging
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9222/json/version', timeout=2); urllib.request.urlopen('http://127.0.0.1:6080/vnc.html', timeout=2)",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  scheduler:
+    profiles: ["social", "all"]
+    image: local-agent-up:latest
+    mem_limit: ${SCHEDULER_MEM_LIMIT:-512m}
+    volumes: *app-volumes
+    environment: *app-env
+    depends_on:
+      chrome:
+        condition: service_healthy
+    command: ["python", "-m", "src.scheduler.worker"]
+    networks:
+      - local-agent-net
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD", "python", "-m", "src.scheduler.worker", "--status"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  mcp:
+    profiles: ["mcp"]
+    image: local-agent-up:latest
+    mem_limit: ${MCP_MEM_LIMIT:-512m}
+    stdin_open: true
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes: *app-volumes
+    environment: *app-env
+    command: ["python", "-m", "src.mcp_social_server"]
+    networks:
+      - local-agent-net
+    logging: *default-logging
