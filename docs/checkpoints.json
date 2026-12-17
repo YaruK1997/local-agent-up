@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "execution_mode": "FULL_AUTO",
-  "last_good_checkpoint": "CP-4",
+  "last_good_checkpoint": "CP-5",
   "total_rollbacks": 0,
   "rollback_history": [],
   "checkpoints": [
@@ -98,9 +98,9 @@
     {
       "name": "CP-5",
       "stage": "STAGE_5",
-      "git_tag": "cp/CP-5-20261217_031133",
-      "commit_sha": "be6dc0b52aa230b75e0f25130f722b5b7670d42b",
-      "created_at": "2026-12-17T03:11:33+00:00",
+      "git_tag": "cp/CP-5-20261217_093004",
+      "commit_sha": "2a3273205271ace4fde7e3f5212a751a4400e26d",
+      "created_at": "2026-12-17T09:30:04+00:00",
       "rollback_count": 0,
       "snapshot_dir": ".scratch/checkpoints/CP-5",
       "snapshot_files": [
@@ -111,7 +111,7 @@
         "gates.yml",
         "docs/cache/"
       ],
-      "verification_note": "v0.4.0 Alpine 0-CVE images, 3x healthcheck, noVNC/CDP isolation, 3x 9-tool MCP stdio & global install passed"
+      "verification_note": "v0.5.0 native Metal llama-server + bridge 3x HTTP 200, 0 Chrome popups, 3x 9-tool venv MCP stdio, ~10.4GB freed & agy-daemon down verified"
     }
   ]
 }
