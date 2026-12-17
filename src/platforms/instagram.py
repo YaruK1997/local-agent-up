@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime
 import re
 from typing import Any
@@ -73,6 +74,65 @@ COLLABORATOR_INPUT_SELECTORS = [
     'input[placeholder*="搜尋"]',
 ]
 COLLABORATOR_DONE_LABELS = ["Done", "完了", "完成"]
+TAG_SEARCH_PLACEHOLDERS = [
+    "Search",
+    "搜尋",
+    "検索",
+    "Tag people",
+    "標註人名",
+    "人をタグ付け",
+]
+CAROUSEL_NEXT_LABELS = ["Next", "下一張", "次へ"]
+SEARCH_NAV_LABELS = ["Search", "搜尋", "検索"]
+TAG_SEARCH_INPUT_SELECTORS = [
+    *[f'input[placeholder*="{p}" i]' for p in TAG_SEARCH_PLACEHOLDERS],
+    *[f'input[aria-label*="{p}" i]' for p in TAG_SEARCH_PLACEHOLDERS],
+    'input[type="search"]',
+]
+GLOBAL_SEARCH_INPUT_SELECTORS = [
+    'input[aria-label*="Search input" i]',
+    'input[aria-label*="搜尋輸入"]',
+    'input[aria-label*="検索入力"]',
+    *[f'input[placeholder*="{p}" i]' for p in SEARCH_NAV_LABELS],
+    *[f'input[aria-label*="{p}" i]' for p in SEARCH_NAV_LABELS],
+    'input[type="search"]',
+]
+PHOTO_TAG_OPTION_SELECTORS = [
+    *MENTION_OPTION_SELECTORS,
+    'div[role="dialog"] ul li button',
+    'div[role="dialog"] ul li',
+    '[role="menu"] [role="menuitem"]',
+]
+_TAG_DISALLOWED_MARKERS = (
+    "can't be tagged",
+    "cannot be tagged",
+    "doesn't allow tags",
+    "無法標註",
+    "無法被標註",
+    "タグ付けできません",
+)
+_IG_RESERVED_PATHS = {
+    "",
+    "explore",
+    "reels",
+    "direct",
+    "accounts",
+    "stories",
+    "p",
+    "reel",
+    "tv",
+    "about",
+    "legal",
+    "developer",
+    "api",
+    "directory",
+    "notifications",
+    "activity",
+    "create",
+    "emails",
+    "session",
+}
+_IG_HANDLE_RE = re.compile(r"^[A-Za-z0-9._]{1,30}$")
 SCHEDULE_TOGGLE_SELECTORS = [
     'input[type="checkbox"][aria-label*="Schedule this post" i]',
     'input[type="checkbox"][aria-label*="排程這則貼文"]',
@@ -160,6 +220,53 @@ def _option_matches_handle(raw_text: str, target_handle: str) -> bool:
         return target in at_tokens
     lines = [line.strip().lstrip("@").lower() for line in text.splitlines() if line.strip()]
     return target in lines
+
+
+def _normalize_photo_tag_handles(
+    photo_tag_handles: list[str] | None,
+    max_tags: int = 20,
+) -> list[str]:
+    """Validate, strip leading '@', case-insensitively dedupe preserving order, and enforce max_tags."""
+    if not photo_tag_handles:
+        return []
+    seen: set[str] = set()
+    deduped: list[str] = []
+    for raw in photo_tag_handles:
+        normalized = validate_and_normalize_mention(raw).lstrip("@")
+        key = normalized.lower()
+        if key not in seen:
+            seen.add(key)
+            deduped.append(normalized)
+    if len(deduped) > max_tags:
+        raise GuardError(
+            f"Too many photo_tag_handles ({len(deduped)}); maximum allowed is {max_tags}."
+        )
+    return deduped
+
+
+def _score_search_candidate(
+    query: str,
+    handle: str,
+    display_name: str,
+    subtitle: str,
+    rank: int,
+) -> float:
+    """Compute a deterministic relevance score in [0.1, 1.0] for an IG search candidate."""
+    q = query.strip().lstrip("@").lower()
+    h = handle.strip().lstrip("@").lower()
+    d = display_name.strip().lower()
+    s = subtitle.strip().lower()
+    if not q:
+        return 0.5
+    if h == q:
+        return 1.0
+    if h.startswith(q) or (d and d == q):
+        return 0.9
+    if q in h or (d and q in d):
+        return 0.75
+    if s and q in s:
+        return 0.6
+    return round(max(0.1, 0.5 - rank * 0.05), 3)
 
 
 class InstagramWebAdapter(SocialPlatformAdapter):
@@ -681,6 +788,436 @@ class InstagramWebAdapter(SocialPlatformAdapter):
             await human_jitter(0.3, 0.6)
         return "invited"
 
+    async def _safe_escape(self, page: Page) -> None:
+        """Press Escape defensively to close any inline popup without risking navigation or Share click."""
+        try:
+            await page.keyboard.press("Escape")
+        except Exception:
+            pass
+
+    async def _find_matching_photo_tag_option(
+        self,
+        page: Page,
+        dialog: Locator,
+        handle: str,
+        timeout_ms: int = 2000,
+    ) -> tuple[Locator | None, bool]:
+        """Wait for inline photo-tag popup options and return (exact_match_locator, disallowed)."""
+        combined = ", ".join(PHOTO_TAG_OPTION_SELECTORS)
+        popup_visible = False
+        try:
+            await page.locator(combined).first.wait_for(state="visible", timeout=timeout_ms)
+            popup_visible = True
+        except Exception:
+            popup_visible = False
+
+        if not popup_visible:
+            try:
+                if await dialog.locator(combined).count() == 0:
+                    return (None, False)
+            except Exception:
+                return (None, False)
+
+        forbidden_texts = {lbl.strip().lower() for lbl in (SHARE_LABELS + SCHEDULE_LABELS)}
+        for root in (dialog, page):
+            for sel in PHOTO_TAG_OPTION_SELECTORS:
+                loc = root.locator(sel)
+                try:
+                    count = await loc.count()
+                except Exception:
+                    continue
+                for idx in range(count):
+                    opt = loc.nth(idx)
+                    try:
+                        if not await opt.is_visible():
+                            continue
+                        raw_text = (await opt.inner_text()) or ""
+                    except Exception:
+                        continue
+                    cleaned_lower = raw_text.strip().lower()
+                    if not cleaned_lower or cleaned_lower in forbidden_texts:
+                        continue
+                    if _option_matches_handle(raw_text, handle):
+                        if any(marker in cleaned_lower for marker in _TAG_DISALLOWED_MARKERS):
+                            return (None, True)
+                        return (opt, False)
+        return (None, False)
+
+    async def _click_preview_center(self, page: Page, dialog: Locator) -> bool:
+        """Click the center (50%, 50%) of the preview image inside the Caption & Details dialog."""
+        preview_candidates = [
+            dialog.locator("img").first,
+            dialog.locator('[role="presentation"] img, canvas, video').first,
+        ]
+        preview: Locator | None = None
+        for cand in preview_candidates:
+            try:
+                if await cand.count() > 0 and await cand.is_visible():
+                    preview = cand
+                    break
+            except Exception:
+                continue
+        if preview is None:
+            return False
+
+        try:
+            bbox = await preview.bounding_box()
+        except Exception:
+            bbox = None
+
+        try:
+            if (
+                isinstance(bbox, dict)
+                and bbox.get("width", 0) > 0
+                and bbox.get("height", 0) > 0
+                and hasattr(page, "mouse")
+                and hasattr(page.mouse, "click")
+            ):
+                cx = float(bbox["x"]) + float(bbox["width"]) / 2.0
+                cy = float(bbox["y"]) + float(bbox["height"]) / 2.0
+                await page.mouse.click(cx, cy)
+            else:
+                await preview.click()
+            return True
+        except Exception:
+            return False
+
+    async def _apply_photo_tags(
+        self,
+        page: Page,
+        dialog: Locator,
+        handles: list[str],
+        scope: str = "first",
+        slide_count: int = 1,
+        timeout_ms: int = 2000,
+    ) -> dict[str, Any]:
+        """Tag people on the preview image(s) by exact handle match; never raises or clicks Share."""
+        if not handles:
+            return {
+                "photo_tag_status": "skipped",
+                "tagged_handles": [],
+                "manual_required_handles": [],
+            }
+
+        slides_to_tag = max(1, int(slide_count)) if scope == "all" else 1
+        tagged_handles: list[str] = []
+        manual_required_handles: list[str] = []
+
+        def _record_tagged(h: str) -> None:
+            if h.lower() not in {x.lower() for x in tagged_handles}:
+                tagged_handles.append(h)
+
+        def _record_manual(h: str) -> None:
+            if h.lower() not in {x.lower() for x in manual_required_handles}:
+                manual_required_handles.append(h)
+
+        carousel_next_selectors = [
+            *[f'button[aria-label="{lbl}"]' for lbl in CAROUSEL_NEXT_LABELS],
+            *[f'[role="button"][aria-label="{lbl}"]' for lbl in CAROUSEL_NEXT_LABELS],
+            *[f'svg[aria-label="{lbl}"]' for lbl in CAROUSEL_NEXT_LABELS],
+            *_exact_button_selectors(CAROUSEL_NEXT_LABELS),
+        ]
+
+        try:
+            for slide_idx in range(slides_to_tag):
+                for handle in handles:
+                    clicked_preview = await self._click_preview_center(page, dialog)
+                    if not clicked_preview:
+                        await self._safe_escape(page)
+                        _record_manual(handle)
+                        continue
+
+                    await human_jitter(0.2, 0.4)
+                    search_input = await _find_first_visible(
+                        dialog, TAG_SEARCH_INPUT_SELECTORS, timeout_ms=timeout_ms
+                    )
+                    if search_input is None:
+                        search_input = await _find_first_visible(
+                            page, TAG_SEARCH_INPUT_SELECTORS, timeout_ms=min(500, timeout_ms)
+                        )
+                    if search_input is None:
+                        await self._safe_escape(page)
+                        _record_manual(handle)
+                        continue
+
+                    try:
+                        await search_input.click()
+                        try:
+                            await search_input.fill("")
+                        except Exception:
+                            pass
+                        await page.keyboard.insert_text(handle)
+                    except Exception:
+                        await self._safe_escape(page)
+                        _record_manual(handle)
+                        continue
+
+                    matched_opt, disallowed = await self._find_matching_photo_tag_option(
+                        page=page,
+                        dialog=dialog,
+                        handle=handle,
+                        timeout_ms=timeout_ms,
+                    )
+                    if disallowed or matched_opt is None:
+                        await self._safe_escape(page)
+                        _record_manual(handle)
+                        continue
+
+                    try:
+                        await matched_opt.click()
+                        await human_jitter(0.2, 0.4)
+                        _record_tagged(handle)
+                    except Exception:
+                        await self._safe_escape(page)
+                        _record_manual(handle)
+
+                if slide_idx < slides_to_tag - 1:
+                    next_arrow = await _find_first_visible(
+                        dialog, carousel_next_selectors, timeout_ms=1000
+                    )
+                    if next_arrow is None:
+                        break
+                    try:
+                        await next_arrow.click()
+                        await human_jitter(0.3, 0.6)
+                    except Exception:
+                        break
+        except Exception:
+            await self._safe_escape(page)
+            for handle in handles:
+                if handle.lower() not in {x.lower() for x in tagged_handles}:
+                    _record_manual(handle)
+
+        if tagged_handles and not manual_required_handles:
+            status = "tagged"
+        elif tagged_handles and manual_required_handles:
+            status = "partial"
+        elif manual_required_handles:
+            status = "manual_required"
+        else:
+            status = "skipped"
+
+        return {
+            "photo_tag_status": status,
+            "tagged_handles": tagged_handles,
+            "manual_required_handles": manual_required_handles,
+        }
+
+    async def search_accounts(
+        self,
+        query: str,
+        limit: int = 5,
+        timeout_ms: int = 4000,
+    ) -> dict[str, Any]:
+        """Search Instagram Web accounts using EN/ZH-TW/JA search drawer and return Top-N candidates."""
+        cleaned_query = (query or "").strip()
+        if not cleaned_query:
+            return {
+                "platform": self.platform_name,
+                "query": "",
+                "search_status": "empty_query",
+                "candidates": [],
+                "count": 0,
+            }
+
+        clamped_limit = max(1, min(int(limit), 10))
+
+        session = await self.check_session()
+        if session.get("status") != "authenticated":
+            status = str(session.get("status") or "login_required")
+            res: dict[str, Any] = {
+                "platform": self.platform_name,
+                "query": cleaned_query,
+                "search_status": status,
+                "candidates": [],
+                "count": 0,
+                "message": session.get(
+                    "message",
+                    "Instagram authentication or manual verification is required before searching.",
+                ),
+            }
+            if "screenshot_path" in session:
+                res["screenshot_path"] = session["screenshot_path"]
+            return res
+
+        page = await self.controller.connect()
+        if "instagram.com" not in (page.url or ""):
+            await page.goto(IG_HOME_URL, wait_until="domcontentloaded", timeout=30_000)
+            await human_jitter(0.6, 1.0)
+
+        # Open global Search drawer if input is not already visible
+        search_input = await _find_first_visible(
+            page, GLOBAL_SEARCH_INPUT_SELECTORS, timeout_ms=500
+        )
+        if search_input is None:
+            search_nav = await _find_first_visible(
+                page, _button_selectors(SEARCH_NAV_LABELS), timeout_ms=min(timeout_ms, 2500)
+            )
+            if search_nav is None:
+                return {
+                    "platform": self.platform_name,
+                    "query": cleaned_query,
+                    "search_status": "timeout",
+                    "candidates": [],
+                    "count": 0,
+                }
+            await search_nav.click()
+            await human_jitter(0.3, 0.6)
+            search_input = await _find_first_visible(
+                page, GLOBAL_SEARCH_INPUT_SELECTORS, timeout_ms=min(timeout_ms, 2500)
+            )
+            if search_input is None:
+                return {
+                    "platform": self.platform_name,
+                    "query": cleaned_query,
+                    "search_status": "timeout",
+                    "candidates": [],
+                    "count": 0,
+                }
+
+        await search_input.click()
+        try:
+            await search_input.fill(cleaned_query)
+        except Exception:
+            await page.keyboard.insert_text(cleaned_query)
+        await human_jitter(0.4, 0.8)
+
+        # Wait briefly for candidate links or no-results indicator up to timeout_ms
+        result_probe_selectors = [
+            'a[role="link"][href^="/"]',
+            '[role="listbox"] [role="option"]',
+            'text=/No results found/i',
+            'text=/找不到結果/',
+            'text=/検索結果はありません/',
+        ]
+        probe_timed_out = False
+        try:
+            await page.locator(", ".join(result_probe_selectors)).first.wait_for(
+                state="visible", timeout=timeout_ms
+            )
+        except Exception:
+            probe_timed_out = True
+
+        raw_eval: Any = None
+        try:
+            raw_eval = await asyncio.wait_for(
+                page.evaluate(
+                    """(limit) => {
+                      const reserved = new Set([
+                        '', 'explore', 'reels', 'direct', 'accounts', 'stories',
+                        'p', 'reel', 'tv', 'about', 'legal', 'developer', 'api',
+                        'directory', 'notifications', 'activity', 'create', 'emails', 'session'
+                      ]);
+                      const input = document.querySelector(
+                        'input[aria-label*="Search" i], input[aria-label*="搜尋"], input[aria-label*="検索"], ' +
+                        'input[placeholder*="Search" i], input[placeholder*="搜尋"], input[placeholder*="検索"], input[type="search"]'
+                      );
+                      let root = input;
+                      for (let i = 0; i < 6 && root && root.parentElement && root.parentElement !== document.body; i++) {
+                        root = root.parentElement;
+                        if (root.querySelectorAll('a[href^="/"]').length > 0) break;
+                      }
+                      const container = root || document;
+                      const links = Array.from(container.querySelectorAll('a[href^="/"]'));
+                      const seen = new Set();
+                      const out = [];
+                      for (const a of links) {
+                        const href = (a.getAttribute('href') || '').trim();
+                        const parts = href.split('/').filter(Boolean);
+                        if (parts.length !== 1) continue;
+                        const handle = parts[0];
+                        const key = handle.toLowerCase();
+                        if (reserved.has(key) || seen.has(key)) continue;
+                        if (!/^[A-Za-z0-9._]{1,30}$/.test(handle)) continue;
+                        seen.add(key);
+                        const lines = (a.innerText || '').split(/\\n+/).map(s => s.trim()).filter(Boolean);
+                        const displayName = lines.find(l => l.replace(/^@/, '').toLowerCase() !== key) || handle;
+                        const subtitle = lines.filter(l => l !== displayName && l.replace(/^@/, '').toLowerCase() !== key).join(' · ');
+                        out.push({ handle, display_name: displayName, subtitle });
+                        if (out.length >= limit * 2) break;
+                      }
+                      return out;
+                    }""",
+                    clamped_limit,
+                ),
+                timeout=max(0.5, timeout_ms / 1000.0),
+            )
+        except (TimeoutError, asyncio.TimeoutError):
+            return {
+                "platform": self.platform_name,
+                "query": cleaned_query,
+                "search_status": "timeout",
+                "candidates": [],
+                "count": 0,
+            }
+        except Exception as exc:
+            if "timeout" in str(exc).lower() or type(exc).__name__ == "TimeoutError":
+                return {
+                    "platform": self.platform_name,
+                    "query": cleaned_query,
+                    "search_status": "timeout",
+                    "candidates": [],
+                    "count": 0,
+                }
+            raw_eval = None
+
+        raw_items: list[dict[str, Any]] | None = None
+        if isinstance(raw_eval, list):
+            raw_items = [item for item in raw_eval if isinstance(item, dict)]
+        elif isinstance(raw_eval, dict) and isinstance(raw_eval.get("candidates"), list):
+            raw_items = [item for item in raw_eval["candidates"] if isinstance(item, dict)]
+
+        candidates: list[dict[str, Any]] = []
+        seen_handles: set[str] = set()
+        if raw_items is not None:
+            for idx, item in enumerate(raw_items):
+                raw_handle = str(item.get("handle") or "").strip().lstrip("@").strip("/")
+                key = raw_handle.lower()
+                if (
+                    not raw_handle
+                    or key in _IG_RESERVED_PATHS
+                    or key in seen_handles
+                    or not _IG_HANDLE_RE.match(raw_handle)
+                ):
+                    continue
+                seen_handles.add(key)
+                display_name = str(item.get("display_name") or "").strip()
+                subtitle = str(item.get("subtitle") or "").strip()
+                score = item.get("match_score")
+                if not isinstance(score, (int, float)):
+                    score = _score_search_candidate(
+                        cleaned_query, raw_handle, display_name, subtitle, idx
+                    )
+                candidates.append(
+                    {
+                        "handle": raw_handle,
+                        "display_name": display_name,
+                        "subtitle": subtitle,
+                        "source": "ig_search",
+                        "match_score": float(score),
+                    }
+                )
+                if len(candidates) >= clamped_limit:
+                    break
+
+        if not candidates:
+            status = "timeout" if (probe_timed_out and raw_items is None) else "no_results"
+            return {
+                "platform": self.platform_name,
+                "query": cleaned_query,
+                "search_status": status,
+                "candidates": [],
+                "count": 0,
+            }
+
+        return {
+            "platform": self.platform_name,
+            "query": cleaned_query,
+            "search_status": "ok",
+            "candidates": candidates,
+            "count": len(candidates),
+        }
+
     async def stage_post(
         self,
         media_paths: list[str],
@@ -695,8 +1232,10 @@ class InstagramWebAdapter(SocialPlatformAdapter):
         schedule_at: str | None = None,
         schedule_mode: str = "local_queue",
         collaborator: str | None = None,
+        photo_tag_handles: list[str] | None = None,
+        photo_tag_scope: str = "first",
     ) -> dict[str, Any]:
-        # 1. Validate/build caption, modes, collaborator, schedule time, and media files BEFORE touching browser
+        # 1. Validate/build caption, modes, collaborator, photo tags, schedule time, and media files BEFORE touching browser
         built = build_caption(
             caption=caption,
             hashtags=hashtags,
@@ -717,6 +1256,16 @@ class InstagramWebAdapter(SocialPlatformAdapter):
             raise GuardError(
                 f"Invalid schedule_mode {schedule_mode!r}; expected 'local_queue' or 'ig_native'."
             )
+        if photo_tag_scope not in {"first", "all"}:
+            raise GuardError(
+                f"Invalid photo_tag_scope {photo_tag_scope!r}; expected 'first' or 'all'."
+            )
+
+        social_cfg = getattr(getattr(self.controller, "cfg", None), "social", None)
+        max_photo_tags = int(getattr(social_cfg, "max_photo_tags", 20))
+        normalized_photo_tags = _normalize_photo_tag_handles(
+            photo_tag_handles, max_tags=max_photo_tags
+        )
 
         target_dt: datetime | None = None
         if schedule_at is not None and schedule_mode == "ig_native":
@@ -878,6 +1427,15 @@ class InstagramWebAdapter(SocialPlatformAdapter):
                 collaborator=normalized_collab,
             )
 
+        # 10c. Optional Photo Auto-Tagging (BEFORE preview screenshot)
+        photo_tag_result = await self._apply_photo_tags(
+            page=page,
+            dialog=dialog,
+            handles=normalized_photo_tags,
+            scope=photo_tag_scope,
+            slide_count=len(validated_files),
+        )
+
         # 11. Optional IG native schedule flow (STOP BEFORE SCHEDULE)
         if target_dt is not None:
             native_res = await self._configure_ig_native_schedule(page, dialog, target_dt)
@@ -913,6 +1471,10 @@ class InstagramWebAdapter(SocialPlatformAdapter):
                 "unresolved_mentions": unresolved_mentions,
                 "hashtags": built.hashtags,
                 "caption_preview": final_caption,
+                "photo_tag_status": photo_tag_result["photo_tag_status"],
+                "tagged_handles": photo_tag_result["tagged_handles"],
+                "manual_required_handles": photo_tag_result["manual_required_handles"],
+                "photo_tag_scope": photo_tag_scope,
                 "screenshot_path": staged.screenshot_path,
                 "message": (
                     "Post is staged for Instagram native scheduling and ready for review (NOT scheduled yet). "
@@ -942,6 +1504,10 @@ class InstagramWebAdapter(SocialPlatformAdapter):
             "unresolved_mentions": unresolved_mentions,
             "hashtags": built.hashtags,
             "caption_preview": final_caption,
+            "photo_tag_status": photo_tag_result["photo_tag_status"],
+            "tagged_handles": photo_tag_result["tagged_handles"],
+            "manual_required_handles": photo_tag_result["manual_required_handles"],
+            "photo_tag_scope": photo_tag_scope,
             "screenshot_path": staged.screenshot_path,
             "message": (
                 "Post is staged on Instagram and ready for review (NOT published yet). "

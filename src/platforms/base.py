@@ -34,8 +34,14 @@ class SocialPlatformAdapter(ABC):
         schedule_at: str | None = None,
         schedule_mode: str = "local_queue",
         collaborator: str | None = None,
+        photo_tag_handles: list[str] | None = None,
+        photo_tag_scope: str = "first",
     ) -> dict[str, Any]:
         """Upload media, configure crop/caption, pause before publishing, and return preview + confirm_token."""
+
+    async def search_accounts(self, query: str, limit: int = 5) -> dict[str, Any]:
+        """Search platform accounts by query and return top candidate profiles."""
+        raise NotImplementedError
 
     @abstractmethod
     async def publish_staged(self, confirm_token: str) -> dict[str, Any]:
