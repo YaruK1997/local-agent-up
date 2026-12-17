@@ -1,0 +1,332 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+resolve_script_dir() {
+  local src="${BASH_SOURCE[0]}"
+  while [[ -L "$src" ]]; do
+    local dir
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    [[ "$src" != /* ]] && src="$dir/$src"
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+
+SCRIPT_DIR="$(resolve_script_dir)"
+if [[ -n "${LOCAL_AGENT_PROJECT_DIR:-}" ]]; then
+  PROJECT_DIR="$(cd -P "$LOCAL_AGENT_PROJECT_DIR" 2>/dev/null && pwd || printf '%s' "$LOCAL_AGENT_PROJECT_DIR")"
+else
+  PROJECT_DIR="$(cd -P "$SCRIPT_DIR/.." && pwd)"
+fi
+
+if [[ -n "${DOCKER_COMPOSE_CMD:-}" && -x "${DOCKER_COMPOSE_CMD}" ]]; then
+  COMPOSE_CMD_ARR=("$DOCKER_COMPOSE_CMD")
+else
+  COMPOSE_CMD_STR="${DOCKER_COMPOSE_CMD:-docker compose}"
+  read -r -a COMPOSE_CMD_ARR <<< "$COMPOSE_CMD_STR"
+fi
+
+usage() {
+  cat <<'EOF'
+Usage: agy-daemon <command> [options]
+
+Commands:
+  up [target]              Start services in background (default: llm)
+  down [target]            Stop and remove services (default: all)
+  restart [target]         Restart services (default: llm)
+  status                   Show container status, bridge /health, and queue permissions
+  logs [service] [args...] Show logs (service: llama|bridge|chrome|scheduler|mcp)
+  mcp                      Attach stdio MCP social server (exec bridge or run mcp)
+  help, -h, --help         Show this help message
+
+Targets (up / down / restart):
+  llm        LLM profile (llama + bridge)
+  social     Social browser profile (chrome + scheduler)
+  all        Both llm and social profiles
+  llama      llama service only
+  bridge     bridge service only
+  chrome     chrome service only
+  scheduler  scheduler service only
+
+Environment:
+  LOCAL_AGENT_PROJECT_DIR  Override project root directory
+  DOCKER_COMPOSE_CMD       Override docker compose command (default: "docker compose")
+  AGY_USE_GPU=1            Overlay compose.gpu.yml when present
+  BRIDGE_PORT              Bridge port for status check (default: 8090)
+  VNC_PASSWORD             Required for social / all / chrome targets (or set in .env)
+EOF
+}
+
+is_valid_target() {
+  case "${1:-}" in
+    llm|social|all|llama|bridge|chrome|scheduler) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+needs_vnc_password() {
+  case "${1:-}" in
+    social|all|chrome) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+is_valid_log_service() {
+  case "${1:-}" in
+    llama|bridge|chrome|scheduler|mcp) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+trim_ws() {
+  local s="$1"
+  s="${s#"${s%%[![:space:]]*}"}"
+  s="${s%"${s##*[![:space:]]}"}"
+  printf '%s' "$s"
+}
+
+read_env_var() {
+  local env_file="$1"
+  local key="$2"
+  local val=""
+  local line=""
+  [[ -f "$env_file" ]] || return 0
+
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    line="$(trim_ws "$line")"
+    [[ -z "$line" || "${line:0:1}" == "#" ]] && continue
+
+    if [[ "$line" == export[[:space:]]* ]]; then
+      line="${line#export}"
+      line="$(trim_ws "$line")"
+    fi
+
+    if [[ "$line" == "${key}="* ]]; then
+      val="${line#${key}=}"
+      val="$(trim_ws "$val")"
+      if [[ ${#val} -ge 2 ]]; then
+        local first="${val:0:1}"
+        local last="${val:${#val}-1:1}"
+        if [[ ( "$first" == '"' && "$last" == '"' ) || ( "$first" == "'" && "$last" == "'" ) ]]; then
+          val="${val:1:${#val}-2}"
+          val="$(trim_ws "$val")"
+        fi
+      fi
+    fi
+  done < "$env_file"
+
+  printf '%s' "$val"
+}
+
+require_vnc_password() {
+  local pw="${VNC_PASSWORD:-}"
+  pw="$(trim_ws "$pw")"
+  if [[ -z "$pw" ]]; then
+    pw="$(read_env_var "$PROJECT_DIR/.env" "VNC_PASSWORD")"
+  fi
+
+  if [[ -z "$pw" ]]; then
+    echo "ERROR: VNC_PASSWORD is required before starting social/chrome noVNC containers." >&2
+    echo "  Copy .env.example to .env and configure a non-empty VNC_PASSWORD:" >&2
+    echo "    cp \"$PROJECT_DIR/.env.example\" \"$PROJECT_DIR/.env\"" >&2
+    echo "  Then set VNC_PASSWORD=<your-password> in \"$PROJECT_DIR/.env\" (or export VNC_PASSWORD)." >&2
+    exit 1
+  fi
+}
+
+ensure_data_dirs() {
+  mkdir -p \
+    "$PROJECT_DIR/data/models" \
+    "$PROJECT_DIR/data/media_inbox" \
+    "$PROJECT_DIR/data/runtime" \
+    "$PROJECT_DIR/data/runtime/screenshots" \
+    "$PROJECT_DIR/data/runtime/logs" \
+    "$PROJECT_DIR/data/chrome-profile"
+
+  local queue_file="$PROJECT_DIR/data/runtime/schedule_queue.json"
+  if [[ ! -f "$queue_file" ]]; then
+    printf '{"jobs": []}\n' > "$queue_file"
+  fi
+  chmod 0600 "$queue_file"
+}
+
+compose_cmd() {
+  local -a cmd=("${COMPOSE_CMD_ARR[@]}" -f "$PROJECT_DIR/compose.yml")
+  if [[ "${AGY_USE_GPU:-0}" == "1" && -f "$PROJECT_DIR/compose.gpu.yml" ]]; then
+    cmd+=(-f "$PROJECT_DIR/compose.gpu.yml")
+  fi
+  "${cmd[@]}" "$@"
+}
+
+compose_exec() {
+  local -a cmd=("${COMPOSE_CMD_ARR[@]}" -f "$PROJECT_DIR/compose.yml")
+  if [[ "${AGY_USE_GPU:-0}" == "1" && -f "$PROJECT_DIR/compose.gpu.yml" ]]; then
+    cmd+=(-f "$PROJECT_DIR/compose.gpu.yml")
+  fi
+  exec "${cmd[@]}" "$@"
+}
+
+cmd_up() {
+  if [[ $# -gt 1 ]]; then
+    usage >&2
+    exit 2
+  fi
+  local target="${1:-llm}"
+  if ! is_valid_target "$target"; then
+    echo "ERROR: Invalid target '$target' for 'up'." >&2
+    usage >&2
+    exit 2
+  fi
+  if needs_vnc_password "$target"; then
+    require_vnc_password
+  fi
+  ensure_data_dirs
+
+  case "$target" in
+    llm)       compose_cmd --profile llm up -d ;;
+    social)    compose_cmd --profile social up -d ;;
+    all)       compose_cmd --profile llm --profile social up -d ;;
+    llama)     compose_cmd --profile llm up -d llama ;;
+    bridge)    compose_cmd --profile llm up -d bridge ;;
+    chrome)    compose_cmd --profile social up -d chrome ;;
+    scheduler) compose_cmd --profile social up -d scheduler ;;
+  esac
+}
+
+cmd_down() {
+  if [[ $# -gt 1 ]]; then
+    usage >&2
+    exit 2
+  fi
+  local target="${1:-all}"
+  if ! is_valid_target "$target"; then
+    echo "ERROR: Invalid target '$target' for 'down'." >&2
+    usage >&2
+    exit 2
+  fi
+
+  case "$target" in
+    all)       compose_cmd --profile llm --profile social --profile mcp down --remove-orphans ;;
+    llm)       compose_cmd --profile llm rm -s -f bridge llama ;;
+    social)    compose_cmd --profile social rm -s -f scheduler chrome ;;
+    llama)     compose_cmd --profile llm rm -s -f llama ;;
+    bridge)    compose_cmd --profile llm rm -s -f bridge ;;
+    chrome)    compose_cmd --profile social rm -s -f chrome ;;
+    scheduler) compose_cmd --profile social rm -s -f scheduler ;;
+  esac
+}
+
+cmd_restart() {
+  if [[ $# -gt 1 ]]; then
+    usage >&2
+    exit 2
+  fi
+  local target="${1:-llm}"
+  if ! is_valid_target "$target"; then
+    echo "ERROR: Invalid target '$target' for 'restart'." >&2
+    usage >&2
+    exit 2
+  fi
+  if needs_vnc_password "$target"; then
+    require_vnc_password
+  fi
+  ensure_data_dirs
+
+  case "$target" in
+    llm)       compose_cmd --profile llm restart ;;
+    social)    compose_cmd --profile social restart ;;
+    all)       compose_cmd --profile llm --profile social restart ;;
+    llama)     compose_cmd --profile llm restart llama ;;
+    bridge)    compose_cmd --profile llm restart bridge ;;
+    chrome)    compose_cmd --profile social restart chrome ;;
+    scheduler) compose_cmd --profile social restart scheduler ;;
+  esac
+}
+
+cmd_status() {
+  ensure_data_dirs
+  echo "=== Containers ==="
+  if ! compose_cmd --profile llm --profile social ps; then
+    echo "(docker compose ps failed or no containers)"
+  fi
+
+  echo ""
+  echo "=== Bridge Health ==="
+  local bridge_url="http://127.0.0.1:${BRIDGE_PORT:-8090}/health"
+  local health_out
+  if health_out="$(curl -sS --max-time 2 -w '\nHTTP %{http_code}' "$bridge_url" 2>/dev/null)"; then
+    printf 'URL: %s\n%s\n' "$bridge_url" "$health_out"
+  else
+    printf 'URL: %s\nStatus: unreachable\n' "$bridge_url"
+  fi
+
+  echo ""
+  echo "=== Schedule Queue ==="
+  local queue_file="$PROJECT_DIR/data/runtime/schedule_queue.json"
+  local queue_mode
+  queue_mode="$(stat -f '%Lp' "$queue_file" 2>/dev/null || stat -c '%a' "$queue_file" 2>/dev/null || ls -l "$queue_file")"
+  printf '%s (mode: %s)\n' "$queue_file" "$queue_mode"
+}
+
+cmd_logs() {
+  if [[ $# -eq 0 ]]; then
+    compose_cmd --profile llm --profile social logs
+    return 0
+  fi
+
+  local service="$1"
+  shift
+  if ! is_valid_log_service "$service"; then
+    echo "ERROR: Invalid service '$service' for 'logs'." >&2
+    usage >&2
+    exit 2
+  fi
+
+  case "$service" in
+    llama|bridge)     compose_cmd --profile llm logs "$service" "$@" ;;
+    chrome|scheduler) compose_cmd --profile social logs "$service" "$@" ;;
+    mcp)              compose_cmd --profile mcp logs "$service" "$@" ;;
+  esac
+}
+
+cmd_mcp() {
+  ensure_data_dirs >/dev/null 2>&1
+  local running_services=""
+  running_services="$(compose_cmd --profile llm --profile social ps --status running --services 2>/dev/null || true)"
+  if printf '%s\n' "$running_services" | grep -qx 'bridge'; then
+    compose_exec exec -T bridge python -m src.mcp_social_server
+  else
+    compose_exec --profile mcp run --rm -T --no-deps mcp
+  fi
+}
+
+main() {
+  if [[ $# -eq 0 ]]; then
+    usage >&2
+    exit 2
+  fi
+
+  local subcmd="$1"
+  shift
+
+  case "$subcmd" in
+    up)            cmd_up "$@" ;;
+    down)          cmd_down "$@" ;;
+    restart)       cmd_restart "$@" ;;
+    status)        cmd_status "$@" ;;
+    logs)          cmd_logs "$@" ;;
+    mcp)           cmd_mcp "$@" ;;
+    -h|--help|help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "ERROR: Unknown subcommand '$subcmd'." >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+}
+
+main "$@"
