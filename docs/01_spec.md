@@ -1,121 +1,130 @@
-# 回歸本機原生 Metal 與 `agy-daemon` PID 脫鉤控制面規格 (`v0.5.0`)
+# EXIF/媒體檢視 MCP、子目錄找 Coser、孫目錄多批次佇列暨照片自動標記規格 (`v0.6.0`)
 
 ## 1. 功能需求
 
-### FR-01: 移除根目錄 Docker 檔案與維持 `.gitignore` 保護
-- 移除根目錄容器化檔案：`Dockerfile`、`docker/Dockerfile.chrome`、`.dockerignore`、`compose.yml`、`compose.gpu.yml`、`.env.example`（保留不可變 Git 歷史與 `cp/CP-5-20261217_031133` 標籤，不刪除任何 `cp/CP-*` 標籤）。
-- 維持 `.gitignore` 保護 `.env`、`.runtime/`、`chrome-profile/`、`*.gguf`、`data/`、`media_inbox/*`、`.scratch/`、`.worktrees/`。
+### FR-01: 輪播張數與目錄安全防護 (`src/browser/guards.py`, `src/config.py`, `config/settings.yaml`)
+- `SocialConfig` 新增 `max_carousel_items: int = 10`、`max_photo_tags: int = 20`、`max_inbox_depth: int = 2`、`auto_search_coser: bool = True`、`default_photo_tag_scope: str = "first"`。
+- `MediaGuard.validate_media_paths()` 強制單篇 `1 <= len(paths) <= max_carousel_items`（超過 `10` 張拋 `GuardError`），支援 `media_inbox/<subdir>/` 與 `<subdir>/<grandchild>/` 內部相對路徑，並嚴格阻擋 `..` 與 symlink 指向 `media_inbox/` 之外（拋 `GuardError`）。
 
-### FR-02: 本機原生 PID 控制面 `scripts/agy-daemon` 與安全 `scripts/start_chrome.sh`
-- `scripts/agy-daemon` 改為純本機原生守護進程管理器（預設家目錄 `LOCAL_AGENT_HOME="${LOCAL_AGENT_HOME:-$HOME/.local-agent-up}"`，使用 `$LOCAL_AGENT_HOME/runtime/{llama,bridge,chrome,scheduler}.pid` 與 `$LOCAL_AGENT_HOME/runtime/logs/*.log`）：
-  - `up [llm|social|all|llama|bridge|chrome|scheduler]`（無參數預設 **`llm`**，啟動 Metal `llama-server` (`127.0.0.1:8080`) + `gemini_bridge` (`127.0.0.1:8090`)，**0 Chrome 彈窗**）。
-  - `down [llm|social|all|llama|bridge|chrome|scheduler]`（無參數預設 **`all`**，優雅 `SIGTERM` 等待 `5s` ➔ 逾時 `SIGKILL` 並清除 PID 檔；關閉 `chrome` 時**強制檢查行程指令列含專用 `chrome-profile` 路徑**，絕不誤殺使用者個人 Chrome）。
-  - `restart [target]`、`status`（列印四項服務存活/PID/埠健康與 `$LOCAL_AGENT_HOME/runtime/schedule_queue.json` `0600` 權限）、`logs [service] [args...]`。
-  - 保留 `mcp` 子指令直接 `exec "$LOCAL_AGENT_HOME/venv/bin/python" -m src.mcp_social_server` 作為向下相容入口（stdout 零雜訊）。
-  - 自動初始化 `$LOCAL_AGENT_HOME/runtime/{logs,screenshots}` 與 `schedule_queue.json` (`0600`)；自動清理過期 stale PID，確保重複 `up` / `down` 100% 冪等；健康等待上限為 `llama` `90s`（可由 `LLAMA_START_TIMEOUT` 覆寫）、`bridge`/`chrome` `15s`（`BRIDGE_START_TIMEOUT`/`CHROME_START_TIMEOUT`）、`scheduler` `10s`，逾時明確回非零碼與日誌路徑；非法子指令或目標回非零碼與 Usage。
-- `scripts/start_chrome.sh` 回歸原生 macOS 專用 Chrome CDP (`127.0.0.1:9222`) 啟動器，加入已運行偵測與防重複彈窗鎖控（`chrome.pid` + `chrome-profile` 比對），預設使用 `$LOCAL_AGENT_HOME/chrome-profile` 並寫入 `chrome.pid`。
+### FR-02: 獨立 EXIF 讀取引擎與子／孫目錄多批次佇列掃描 (`src/social/exif_reader.py`, `src/social/inbox_discovery.py`, `src/social/template_engine.py`, `src/social/verifier.py`)
+- `src/social/exif_reader.py`：透過 `Pillow` 讀取圖片 `DateTimeOriginal`（fallback `DateTimeDigitized`/`DateTime`）解析 `(year, month_abbr, day)`、影像幾何（`width`, `height`, `aspect_ratio`, `orientation` 含 EXIF Orientation 旋轉）、相機鏡頭參數（`include_camera_exif=True` 時含 `camera_make/model/lens_model/focal_length/f_number/exposure_time/iso`）；強制預設剝離 `GPSInfo`（`gps_stripped: true`）；整合 `config/events_calendar.yaml` 反查 `matched_event`。
+- `src/social/inbox_discovery.py`：掃描 `media_inbox/` 下一層 `<子目錄>` 與 `<子目錄>/<孫目錄>`（最大深度 2 層，曾孫目錄忽略並回報 `max_depth_exceeded_warning`；空孫目錄標 `empty_batch_skipped`；阻擋 `..`/symlink 逃逸）。無孫目錄為單批次、有孫目錄則每個孫目錄為獨立 `PostBatch`（依字典序佇列，同子目錄共享 `coser_search_query`）；剝離日期／場次字樣萃取 `coser_search_query`（並回傳 `event_hint`/`day_hint`）且優先比對 `known_handles.yaml`。
+- `src/social/template_engine.py`：`RenderedCaption` 新增 `photo_tag_handle: str | None`（預設啟用：若未顯式傳入空字串關閉，對齊已確認 `coser_handle` 並經 handle 正則驗證）。
+- `src/social/verifier.py`：新增輪播多圖直／橫混用軟性告警 `carousel_aspect_warning` 與 `photo_tag_handles` 帳號預檢。
 
-### FR-03: 脫鉤唯讀 Fail-Fast `scripts/agy-local`
-- 維持預設唯讀 Fail-Fast 健康檢核（`<= 0.5s` 檢查 `127.0.0.1:8090/health`，準確辨識 `ok` / `loading` (`503`) / `unreachable`，絕不擅自啟動守護程式或彈出 Chrome）。
-- 支援 `--with-llm`（先執行 `agy-daemon up llm` 並等待就緒）、`--with-social`（額外執行 `agy-daemon up social`）、`--sdk`（呼叫 `$LOCAL_AGENT_HOME/venv/bin/python -m src.agent_core`）與完整參數透傳 `agy`。
+### FR-03: EN/ZH/JA 照片自動標記與 IG 搜尋候選帳號 (`src/platforms/base.py`, `src/platforms/instagram.py`)
+- `stage_post(...)` 新增選填 `photo_tag_handles: list[str] | None = None` 與 `photo_tag_scope: str = "first"`（`"first"` | `"all"`，非法值拋 `GuardError`；上限 `20` 人，大小寫無關去重）。於 Caption & Details 頁預覽圖點擊中心 `(50%, 50%)`，支援 EN/ZH-TW/JA 搜尋框精確匹配（逾時 `2.0s` 或無精確匹配／無按鈕則按 `Escape` 收合並回報 `photo_tag_status="manual_required"`）。
+- 新增 `search_accounts(query: str, limit: int = 5)`（`limit` 夾制 `1..10`）：於 IG Web 搜尋欄（EN/ZH-TW/JA）輸入 `query`，逾時 `4.0s` 擷取 Top-N 候選帳號（`handle`, `display_name`, `subtitle`, `source`, `match_score`）；遇 `login_required`/2FA 立即暫停交由人工處理；空查詢回報 `search_status="empty_query"`。
 
-### FR-04: 本機原生組態、CDP 引導與 2026 場次表整合 (`src/browser/cdp_controller.py`, `src/config.py`, `config/settings.yaml`)
-- `src/browser/cdp_controller.py`：CDP 不可達錯誤訊息改為引導執行 `agy-daemon up social`（並於需要登入／2FA 時在可見的本機專用 Chrome 視窗完成，徹底移除 `127.0.0.1:6080` noVNC 指引）；保留 IPv4 解析與現有連線管理。
-- `src/config.py` 與 `config/settings.yaml`：保留環境變數覆寫（`LOCAL_AGENT_DATA_DIR`, `LLAMA_HOST/PORT/BASE_URL`, `BRIDGE_HOST/PORT`, `CHROME_CDP_HOST/PORT`）與 `GuardError` 校驗，維持本機 `127.0.0.1` 預設值與 2026 `config/events_calendar.yaml`（21 場次）。
+### FR-04: 第 10 個唯讀 MCP 工具 `social_inspect_media` 與佇列串接 (`src/scheduler/models.py`, `src/scheduler/worker.py`, `src/mcp_social_server.py`)
+- 註冊第 10 個離線唯讀 MCP 工具 `social_inspect_media(path: str | None = None, include_camera_exif: bool = True)`（免開 Chrome、毫秒回傳 EXIF + GPS 脫敏 + 場次反查 + 子／孫目錄多批次佇列與直橫比例警示）。
+- 擴充 `social_read(target, limit)` 支援 `target="search:<query>"` 與 `target="inbox_search:<subdir>"`（預設優先比對 `known_handles.yaml` + IG 搜尋，嚴禁盲選直接發文）。
+- `social_stage_post` 與 `ScheduledPostJob` / `ScheduleWorker` 串接 `photo_tag_handles`、`photo_tag_scope`、`batch_id`（維持 `0600` + `flock`）。總 MCP 工具數嚴格控制為 **`10 <= 10`**（單描述 `<= 320` 字）。
 
-### FR-05: 本機全域安裝與文件同步 (`scripts/install_global.sh`, `.agents/skills/social-browser/SKILL.md`, `README.md`, `docs/06_deployment_guide.md`)
-- `scripts/install_global.sh` 回歸完整安裝 `$LOCAL_AGENT_HOME/venv`（non-editable Python 3.12）、安裝 `bin/{start_llama.sh,start_bridge.sh,start_chrome.sh,start_scheduler.sh}`、建立 `~/.local/bin/{agy-daemon,agy-local,llama-local}` symlink、同步 `templates/*.yaml` 與 2026 `config/events_calendar.yaml`、將 `~/.gemini/config/mcp_config.json` 的 `social_browser` 改回直連 `$LOCAL_AGENT_HOME/venv/bin/python -m src.mcp_social_server`（`0600` 權限），保留既有 `chrome-profile`、`schedule_queue.json` 與 `config.yaml`，並同步 `SKILL.md`。
-- 更新 `.agents/skills/social-browser/SKILL.md`（本機可見 Chrome 2FA SOP，移除 noVNC）、`README.md`（保留速查卡、四大情境與排錯表，改為本機原生 Metal 與可見 Chrome 操作）與 `docs/06_deployment_guide.md`。
+### FR-05: 文件與 Prompt 範本同步 (`.agents/skills/social-browser/SKILL.md`, `templates/ig_cosplay_event_post_prompt.md`, `README.md`, `docs/06_deployment_guide.md`)
+- 更新 `SKILL.md`、`README.md`、`docs/06_deployment_guide.md` 與 `templates/ig_cosplay_event_post_prompt.md` 反映 10 工具 MCP（新增 `social_inspect_media`）、預設子目錄 IG 搜尋找 Coser、孫目錄多批次逐批確認佇列與照片自動標記。
 
 ## 2. 驗收準則 (Given / When / Then)
 
 ### AC-01
-- Given 專案根目錄 -> When 檢查 Docker 檔案與 Git 標籤 -> Then `Dockerfile`, `docker/Dockerfile.chrome`, `.dockerignore`, `compose.yml`, `compose.gpu.yml`, `.env.example` 皆已移除，且既有 `cp/CP-5-20261217_031133` 標籤完好保留、`.gitignore` 保護規則完整。
+- Given `media_paths` 含 11 張圖片或含 `..`/外部 symlink -> When 呼叫 `MediaGuard.validate_media_paths()` -> Then 立即拋出 `GuardError`；1~10 張合規子／孫目錄路徑皆通過驗證。
 
 ### AC-02
-- Given 無參數執行 `agy-daemon up` -> When 檢視啟動目標與 runtime 目錄 -> Then 僅啟動本機 Metal `llama` (`127.0.0.1:8080`) 與 `bridge` (`127.0.0.1:8090`)，0 Chrome 彈窗、0 scheduler，且自動初始化 `runtime/{logs,screenshots}` 與 `schedule_queue.json` (`0600`)。
+- Given `media_inbox/` 圖片含 EXIF `DateTimeOriginal` 與 `GPSInfo` -> When 呼叫 `inspect_image_exif()` 或 `social_inspect_media` -> Then 回傳 `(year, month_abbr, day)`、相機參數、幾何方向與 `matched_event`，且強制 `gps_stripped=True` 不含任何 GPS 經緯度。
 
 ### AC-03
-- Given 執行 `agy-daemon down` / `down chrome` 與存在個人 Chrome 行程 -> When 檢視終止行為 -> Then `down` 預設停止 `all` 並清除 PID 檔；`down chrome` 僅終止指令列含專用 `chrome-profile` 之行程，100% 不誤殺個人 Chrome；stale PID 自動清理且重複 `up`/`down` 100% 冪等。
+- Given `media_inbox/<子目錄>/` 含 2 個孫目錄與 1 個空孫目錄 -> When 呼叫 `discover_inbox_batches()` -> Then 依字典序產出 2 筆獨立 `PostBatch`、標記 `empty_batch_skipped`，並從子目錄名稱剝離日期場次產出 `coser_search_query`；超過 2 層曾孫目錄輸出 `max_depth_exceeded_warning`。
 
 ### AC-04
-- Given 執行 `agy-daemon status` / `restart` / `logs` / `mcp` / 未知指令 -> When 檢視輸出與退出碼 -> Then `status` 顯示四項服務 PID/埠健康與 `schedule_queue.json` `0600` 權限；`mcp` 直連本機 venv Python 靜默 stdio；非法指令或目標回非零碼與 Usage。
+- Given `social_read(target="inbox_search:<subdir>", limit=5)` 或 `target="search:<query>"` -> When 呼叫 MCP 工具 -> Then 優先比對 `known_handles.yaml` 並回傳候選清單（`limit` 夾制 `<= 10`）；遇 `login_required`/2FA 暫停；空查詢回 `search_status="empty_query"`。
 
 ### AC-05
-- Given 執行 `scripts/start_chrome.sh` -> When 專用 Chrome 已在執行或首次啟動 -> Then 已執行時偵測防重複彈窗並直接返回，首次啟動以 `$LOCAL_AGENT_HOME/chrome-profile` 監聽 `127.0.0.1:9222` 並寫入 `chrome.pid`。
+- Given `ig_cosplay_event_v1` 渲染與 `stage_post` -> When 未顯式停用 `photo_tag_handle` -> Then 預設帶入已確認 `coser_handle` 於預覽圖中心執行 EN/ZH/JA 精確匹配標記並回傳 `photo_tag_status="tagged"`；無匹配或逾時（`> 2.0s`）按 `Escape` 回報 `photo_tag_status="manual_required"`。
 
 ### AC-06
-- Given `bridge` 未啟動或 `llama` 回傳 `503 LOADING` -> When 執行 `agy-local` -> Then `<= 0.5s` 唯讀 Fail-Fast 退出（0 Chrome 彈窗）並顯示 `LOADING` 或 `agy-daemon up` 指引；支援 `--with-llm`、`--with-social`、`--sdk` 與完整參數透傳 `agy`。
+- Given 輪播混用直式與橫式圖片 -> When 執行 `social_inspect_media` 或 `verify_before_stage=True` -> Then `verification_report` 回報 `carousel_aspect_warning`，不中斷合法預覽暫存。
 
 ### AC-07
-- Given `social` 未啟動（`127.0.0.1:9222` 不可達）-> When 呼叫 `ChromeCDPController` 或 MCP 工具 -> Then 立即回傳指引執行 `agy-daemon up social` 與本機可見 Chrome 視窗登入（不含 `127.0.0.1:6080` 或 noVNC 字樣），絕不自動彈出 Chrome。
+- Given 排程任務含 `photo_tag_handles`、`photo_tag_scope`、`batch_id` -> When 寫入 `schedule_queue.json` 並由 `ScheduleWorker` 載入 -> Then 完整保留欄位並維持 `0600` 權限與 `fcntl.flock` 互斥。
 
 ### AC-08
-- Given 設定 `LOCAL_AGENT_DATA_DIR`、`LLAMA_HOST/BASE_URL`、`CHROME_CDP_HOST` -> When 呼叫 `load_config()` -> Then 正確載入本機預設 `127.0.0.1` 與環境變數覆寫；非法協定、含帳密或非法埠號時拋出 `GuardError`。
+- Given `src.mcp_social_server` 啟動 -> When 呼叫 `tools/list` -> Then 精確回傳 `10` 個工具（含 `social_inspect_media`），每項描述 `<= 320` 字，且維持 `social_stage_post` ➔ 人類核可 ➔ `social_publish_staged(confirm_token)` 兩階段門鎖。
 
 ### AC-09
-- Given 執行 `scripts/install_global.sh`（實機或沙盒 `HOME`）-> When 檢視 `~/.local-agent-up/`、`~/.local/bin/` 與 `~/.gemini/config/mcp_config.json` -> Then 建立 venv、`bin/start_*.sh`、`agy-daemon`/`agy-local`/`llama-local` symlink、同步 `templates/` 與 2026 `events_calendar.yaml`、`mcp_config.json` (`0600`) 直連本機 venv `src.mcp_social_server`，且 100% 保留既有 `chrome-profile`/`schedule_queue.json`/`config.yaml`。
-
-### AC-10
-- Given 本機 venv 執行 `src.mcp_social_server` 與檢視文件 -> When 呼叫 `tools/list` 與檢查 `SKILL.md`/`README.md`/`06_deployment_guide.md` -> Then 維持 `9` 工具（單描述 `<= 320` 字）與兩階段 `confirm_token` 確認，且所有文件已完整更新為本機原生 Metal 與可見 Chrome 2FA 流程。
+- Given 檢視 `SKILL.md`、`README.md`、`docs/06_deployment_guide.md`、`templates/ig_cosplay_event_post_prompt.md` -> When 核對工具數與工作流 -> Then 完整同步 10 工具（含 `social_inspect_media`）、孫目錄多批次佇列與照片自動標記 SOP。
 
 ## 3. 七大類邊界條件
 
 ### EC-01
-- [空值／缺失] `agy-daemon up` 無參數預設僅啟動 `llm`（`llama` + `bridge`，0 Chrome、0 scheduler）。
+- [空值／缺失] 顯式停用 `photo_tag_handle`（`""` / `[]`）時跳過照片標記步驟，完全向後相容。
 
 ### EC-02
-- [空值／缺失] `$LOCAL_AGENT_HOME/runtime` 或 `schedule_queue.json` 缺失時自動初始化並強制 `0600` 權限。
+- [空值／缺失] `media_paths` 為空陣列拋 `GuardError`；空孫目錄跳過並標記 `empty_batch_skipped`。
 
 ### EC-03
-- [極大值／溢位] 單一服務超過等待上限未就緒時（`llama` 預設 `90s`、`bridge`/`chrome` `15s`、`scheduler` `10s`，可由環境變數覆寫）清楚回報非零錯誤碼與日誌路徑，不無限掛起。
+- [極大值／溢位] 單篇 `media_paths` 超過 `10` 張時拋出 `GuardError`。
 
 ### EC-04
-- [極大值／溢位] 截圖與日誌集中寫入 `$LOCAL_AGENT_HOME/runtime/{screenshots,logs}`，不污染使用者執行 `agy-local` 的任意工作目錄，避免磁碟散落檔案膨脹。
+- [極大值／溢位] 單張照片標記超過 `20` 人拋 `GuardError`；`search` 的 `limit` 夾制於 `1..10`。
 
 ### EC-05
-- [非法格式] 未知 `agy-daemon` 子指令或非法服務目標名稱回傳非零退出碼與完整 Usage。
+- [非法格式] `photo_tag_handle` 不符 IG handle 規則（非法字元、`..`、結尾 `.`）時拋 `GuardError`。
 
 ### EC-06
-- [非法格式] `LLAMA_HOST` / `LLAMA_BASE_URL` / `CHROME_CDP_HOST` 設為非法協定、含帳密或非法埠號時拋出 `GuardError`。
+- [非法格式] `photo_tag_scope` 非 `first`/`all` 或 `inbox_search`/`path` 含 `..`/外部 symlink 拋 `GuardError`。
 
 ### EC-07
-- [逾時／斷線] `llama-server` 載入模型回傳 HTTP `503` 時，bridge `/health` 回報 `loading` 且 `agy-local` 於 `<= 0.5s` 清楚顯示 `LOADING` 並快速退出。
+- [逾時／斷線] 照片標記搜尋逾時（`> 2.0s`）或無精確匹配時按 `Escape` 收合並回報 `photo_tag_status="manual_required"`。
 
 ### EC-08
-- [逾時／斷線] `social` 未啟動（`127.0.0.1:9222` 不可達）時，MCP 呼叫立即回傳「請執行 `agy-daemon up social`」指引，絕不自動彈出 Chrome。
+- [逾時／斷線] 帳號預檢或 `search_accounts` 逾時（`> 4.0s`）時標記 `timeout_unverified` / `search_status="timeout"`，不假報成功。
 
 ### EC-09
-- [資料遺失／損毀] PID 檔殘留無效/過期行程編號（stale PID）時，`agy-daemon status`/`up`/`down` 自動偵測並安全清理，不誤報存活或報錯。
+- [資料遺失／損毀] 圖片損毀或無 EXIF 時標記 `exif_status="corrupted"|"missing"` 並記錄軟性告警，不崩潰。
 
 ### EC-10
-- [資料遺失／損毀] 執行 `agy-daemon down` 與重跑 `./scripts/install_global.sh` 後，`$LOCAL_AGENT_HOME/chrome-profile`、`$LOCAL_AGENT_HOME/runtime/schedule_queue.json` 與既有 `config.yaml` 100% 保留。
+- [資料遺失／損毀] 輪播混用直式與橫式圖片時於報告列出 `carousel_aspect_warning`。
 
 ### EC-11
-- [併發／冪等] 重複執行 `agy-daemon up` 或 `agy-daemon down` 保持 100% 冪等（不重複拉起多個 `llama-server` 或 Chrome 視窗，無錯誤退出碼）。
+- [併發／冪等] 重複傳入相同 `photo_tag_handle`（大小寫不同）自動去重僅標記一次。
 
 ### EC-12
-- [併發／冪等] 本機 `mcp` 行程與背景 `scheduler` 同時讀寫 `$LOCAL_AGENT_HOME/runtime/schedule_queue.json` 時透過 `fcntl.flock` 維持原子互斥與 `0600` 權限。
+- [併發／冪等] `local_queue` 存檔保留 `photo_tag_handles`、`photo_tag_scope`、`batch_id` 並維持 `0600` + `fcntl.flock`。
 
 ### EC-13
-- [權限／風控] `agy-daemon down chrome` / `down all` 嚴格比對 `--user-data-dir` 含專用 `chrome-profile` 才終止行程，100% 隔離不誤殺使用者個人 Chrome；所有本機服務僅監聽 `127.0.0.1`。
+- [權限／風控] 目標帳號禁止標記或 UI 無標記按鈕時降級回報 `photo_tag_status="manual_required"`，絕不誤觸發佈。
 
 ### EC-14
-- [權限／風控] 嚴格維持 `9` 個 MCP 工具（單描述 `<= 320` 字元）與 `social_stage_post` ➔ 人類核可 ➔ `social_publish_staged(confirm_token)` 兩階段安全門鎖；遇登入／2FA 一律暫停交由人類於可見本機 Chrome 視窗完成。
+- [權限／風控] 嚴格維持 `10 <= 10` 工具（單描述 `<= 320` 字）與每批次獨立 `confirm_token` 兩階段人工核可。
+
+### EC-15
+- [資料遺失／損毀] 子目錄名稱剝離日期與場次後為空（如 `FF47_Day3`）時回報 `search_status="empty_query"`。
+
+### EC-16
+- [權限／風控] IG 搜尋候選清單僅供人工確認選擇，遇 `login_required`/2FA 立即暫停交由人類於可見 Chrome 處理。
+
+### EC-17
+- [極大值／溢位] 超過 2 層深度（曾孫目錄）不遞迴掃描並回報 `max_depth_exceeded_warning`。
+
+### EC-18
+- [併發／冪等] 多批次佇列單批失敗或略過時不污染其餘批次狀態。
+
+### EC-19
+- [權限／風控] `social_inspect_media` 強制預設剝離 `GPSInfo`（`gps_stripped=True`），阻擋 `media_inbox/` 外路徑存取。
 
 ## 4. 非功能需求
 
 ### NFR-01
-- `agy-local` 唯讀健康檢查耗時 `<= 0.5s`，且 **0 次**非預期瀏覽器啟動。
+- MCP 總工具數維持 `10 <= 10`（含 `social_inspect_media`），單工具描述 `<= 320` 字元。
 
 ### NFR-02
-- `agy-daemon down` 100% 釋放受管行程（`llama`/`bridge`/`chrome`/`scheduler`）與監聽埠，且 0 次誤殺個人 Chrome。
+- `social_inspect_media` 純離線執行（0 Chrome 啟動）耗時 `<= 1.0s`；單次照片標記逾時上限 `2.0s`、IG 搜尋逾時上限 `4.0s`。
 
 ### NFR-03
-- 本機原生 Metal `llama-server` (`8080`)、`gemini_bridge` (`8090`) 連續 **3 次** HTTP `200 OK` Healthcheck 與 **3 次**本機 venv 9 工具 MCP stdio 交握全數通過。
+- 全專案行覆蓋率 `>= 80%`、核心模組（`src/social/`, `src/scheduler/`, `src/browser/guards.py`）`>= 90%`、全數 19 項邊界條件對應率 `100%`。
 
 ### NFR-04
-- 全專案行覆蓋率 `>= 80%`、核心模組（`src/social/`, `src/scheduler/`, `src/browser/guards.py`）`>= 90%`、全數 14 項邊界條件對應率 `100%`。
+- EN / ZH-TW / JA 三語系 IG 搜尋與照片標記皆有離線確定性 Mock 測試，Stage 3B R3 雙跑 0 Flaky。
 
 ### NFR-05
-- Stage 4 資安掃描 `0` Secrets / `0` Critical-High-Medium 弱點、`schedule_queue.json` 與 `mcp_config.json` 權限 `0600`、`tests/test_guards_and_bridge.py` 7 項與全套測試 100% 通過。
+- Stage 4 資安掃描 `0` Secrets / `0` Critical-High-Medium 弱點、`0` 豁免、既有測試與新套件 100% 通過。

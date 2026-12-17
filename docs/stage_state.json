@@ -3,7 +3,7 @@
   "execution_mode": "FULL_AUTO",
   "goal_command_active": true,
   "current_stage": "STAGE_3A",
-  "updated_at": "2026-12-17T09:27:40+00:00",
+  "updated_at": "2026-12-17T12:34:29+00:00",
   "human_gates": {
     "stage1_spec_dag_approved": false,
     "stage2_impl_review_approved": false
@@ -37,11 +37,11 @@
   },
   "full_auto_usage": {
     "budget_scope": "router_dispatch_payload_estimate_only",
-    "estimated_dispatch_input_tokens": 128119,
-    "cumulative_input_tokens": 128119,
-    "worker_dispatches": 28,
+    "estimated_dispatch_input_tokens": 135151,
+    "cumulative_input_tokens": 135151,
+    "worker_dispatches": 29,
     "task_dispatches": 11,
-    "review_dispatches": 17,
+    "review_dispatches": 18,
     "merge_fixer_dispatches": 0
   },
   "stage3b_counters": {
