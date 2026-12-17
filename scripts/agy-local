@@ -13,38 +13,43 @@ resolve_script_dir() {
 }
 
 SCRIPT_DIR="$(resolve_script_dir)"
-if [[ -n "${LOCAL_AGENT_PROJECT_DIR:-}" ]]; then
-  PROJECT_DIR="$(cd -P "$LOCAL_AGENT_PROJECT_DIR" 2>/dev/null && pwd || printf '%s' "$LOCAL_AGENT_PROJECT_DIR")"
-else
-  PROJECT_DIR="$(cd -P "$SCRIPT_DIR/.." && pwd)"
+LOCAL_AGENT_HOME="${LOCAL_AGENT_HOME:-$HOME/.local-agent-up}"
+
+if [[ -z "${AGY_DAEMON_BIN:-}" ]]; then
+  if [[ -x "$SCRIPT_DIR/agy-daemon" ]]; then
+    AGY_DAEMON_BIN="$SCRIPT_DIR/agy-daemon"
+  else
+    AGY_DAEMON_BIN="$(command -v agy-daemon 2>/dev/null || echo "$SCRIPT_DIR/agy-daemon")"
+  fi
 fi
 
-AGY_DAEMON_BIN="${AGY_DAEMON_BIN:-$SCRIPT_DIR/agy-daemon}"
+BRIDGE_HOST="${BRIDGE_HOST:-127.0.0.1}"
 BRIDGE_PORT="${BRIDGE_PORT:-8090}"
-BRIDGE_URL="${AGY_LOCAL_BRIDGE_URL:-http://127.0.0.1:${BRIDGE_PORT}/health}"
-LLAMA_HEALTH_URL="${AGY_LOCAL_LLAMA_HEALTH_URL:-}"
-SETTINGS_FILE="${AGY_SETTINGS_FILE:-$HOME/.local-agent-up/agy-local-settings.json}"
-SDK_PYTHON="${AGY_SDK_PYTHON:-$PROJECT_DIR/.venv/bin/python}"
+LLAMA_HOST="${LLAMA_HOST:-127.0.0.1}"
+LLAMA_PORT="${LLAMA_PORT:-8080}"
+BRIDGE_URL="${AGY_LOCAL_BRIDGE_URL:-http://${BRIDGE_HOST}:${BRIDGE_PORT}/health}"
+SETTINGS_FILE="${AGY_SETTINGS_FILE:-$LOCAL_AGENT_HOME/agy-local-settings.json}"
+SDK_PYTHON="${AGY_SDK_PYTHON:-${LOCAL_AGENT_PYTHON:-$LOCAL_AGENT_HOME/venv/bin/python}}"
 
 print_usage() {
   cat <<'EOF'
 Usage: agy-local [--with-llm] [--with-social] [--sdk] [--help-local] [--] [agy_args...]
 
 Options (must appear before agy arguments):
-  --with-llm     Ensure LLM daemon services are started and wait briefly for bridge /health
-  --with-social  Ensure social browser services are started via agy-daemon
-  --sdk          Run Antigravity SDK local agent (python -m src.agent_core) instead of agy CLI
+  --with-llm     Start LLM daemon services (agy-daemon up llm) before launching
+  --with-social  Start social browser services (agy-daemon up social) before launching
+  --sdk          Run local Python SDK agent (python -m src.agent_core) instead of agy CLI
   --help-local   Show this local launcher help and exit
   --             Stop local option parsing; pass all remaining arguments to agy / SDK
 
 Environment:
-  LOCAL_AGENT_PROJECT_DIR    Override project root directory
-  AGY_DAEMON_BIN             Path to agy-daemon (default: sibling agy-daemon)
-  AGY_LOCAL_BRIDGE_URL       Override bridge health URL (default: http://127.0.0.1:8090/health)
-  AGY_LOCAL_LLAMA_HEALTH_URL Optional direct llama /health override
-  AGY_BIN                    Path to agy CLI executable
-  AGY_SETTINGS_FILE          Path to agy settings JSON
-  AGY_SDK_PYTHON             Path to Python interpreter for --sdk
+  LOCAL_AGENT_HOME      Base home directory (default: ~/.local-agent-up)
+  AGY_DAEMON_BIN        Path to agy-daemon executable
+  BRIDGE_HOST / PORT    Bridge host/port (default: 127.0.0.1:8090)
+  AGY_LOCAL_BRIDGE_URL  Override bridge health URL (default: http://127.0.0.1:8090/health)
+  AGY_BIN               Path to agy CLI executable
+  AGY_SETTINGS_FILE     Path to agy settings JSON
+  AGY_SDK_PYTHON        Path to Python interpreter for --sdk
 EOF
 }
 
@@ -80,39 +85,15 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-wait_for_bridge_health() {
-  local max_iters="${AGY_WITH_LLM_WAIT_ITERS:-60}"
-  local i code
-  for ((i = 0; i < max_iters; i++)); do
-    code="$(curl -sS -o /dev/null --max-time 0.4 -w '%{http_code}' "$BRIDGE_URL" 2>/dev/null || echo "000")"
-    if [[ "$code" == "200" ]]; then
-      return 0
-    fi
-    sleep 0.25
-  done
-  return 0
-}
-
 check_bridge_health() {
   local raw=""
   local http_code=""
   local body=""
   local llama_state=""
-  local bridge_max_time="0.4"
+  local status_field=""
 
-  if [[ -n "$LLAMA_HEALTH_URL" ]]; then
-    bridge_max_time="0.25"
-    local llama_code
-    llama_code="$(curl -sS -o /dev/null --max-time 0.15 -w '%{http_code}' "$LLAMA_HEALTH_URL" 2>/dev/null || echo "000")"
-    if [[ "$llama_code" == "503" ]]; then
-      echo "ERROR: llama-server is currently LOADING the model (HTTP 503)." >&2
-      echo "  Inspect progress with: agy-daemon logs llama" >&2
-      return 1
-    fi
-  fi
-
-  if ! raw="$(curl -sS --max-time "$bridge_max_time" -w '\n%{http_code}' "$BRIDGE_URL" 2>/dev/null)"; then
-    echo "ERROR: Local bridge is not reachable at $BRIDGE_URL." >&2
+  if ! raw="$(curl -sS --max-time 0.4 -w '\n%{http_code}' "$BRIDGE_URL" 2>/dev/null)"; then
+    echo "ERROR: Local bridge is unreachable at $BRIDGE_URL." >&2
     echo "  Start the daemon first: agy-daemon up" >&2
     echo "  Or launch with auto-start: agy-local --with-llm" >&2
     return 1
@@ -123,12 +104,13 @@ check_bridge_health() {
     body="${raw%$'\n'*}"
   fi
 
+  if [[ "$http_code" == "503" ]]; then
+    echo "ERROR: Local LLM is currently LOADING (HTTP 503 from $BRIDGE_URL)." >&2
+    echo "  Inspect progress with: agy-daemon logs llama" >&2
+    return 1
+  fi
+
   if [[ "$http_code" != "200" ]]; then
-    if [[ "$http_code" == "503" ]]; then
-      echo "ERROR: llama-server is currently LOADING the model (HTTP 503)." >&2
-      echo "  Inspect progress with: agy-daemon logs llama" >&2
-      return 1
-    fi
     echo "ERROR: Local bridge returned HTTP $http_code from $BRIDGE_URL." >&2
     echo "  Start or check daemon: agy-daemon up  (or: agy-local --with-llm)" >&2
     return 1
@@ -137,27 +119,28 @@ check_bridge_health() {
   if [[ "$body" =~ \"llama_server\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]]; then
     llama_state="${BASH_REMATCH[1]}"
   fi
+  if [[ "$body" =~ \"status\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]]; then
+    status_field="${BASH_REMATCH[1]}"
+  fi
 
-  case "$llama_state" in
-    loading)
-      echo "ERROR: llama-server is currently LOADING the model." >&2
-      echo "  Inspect progress with: agy-daemon logs llama" >&2
-      return 1
-      ;;
-    unreachable)
-      echo "ERROR: llama-server is unreachable from bridge ($BRIDGE_URL)." >&2
-      echo "  Check llama status/logs: agy-daemon status  |  agy-daemon logs llama" >&2
-      echo "  Or start daemon: agy-daemon up" >&2
-      return 1
-      ;;
-  esac
+  if [[ "$llama_state" == "loading" || "$status_field" == "loading" ]]; then
+    echo "ERROR: Local LLM is currently LOADING." >&2
+    echo "  Inspect progress with: agy-daemon logs llama" >&2
+    return 1
+  fi
+
+  if [[ "$llama_state" == "unreachable" || "$status_field" == "unreachable" ]]; then
+    echo "ERROR: llama-server is unreachable from bridge ($BRIDGE_URL)." >&2
+    echo "  Check status/logs: agy-daemon status  |  agy-daemon logs llama" >&2
+    echo "  Or start daemon: agy-daemon up" >&2
+    return 1
+  fi
 
   return 0
 }
 
 if [[ "$WITH_LLM" -eq 1 ]]; then
   "$AGY_DAEMON_BIN" up llm
-  wait_for_bridge_health
 fi
 
 if [[ "$WITH_SOCIAL" -eq 1 ]]; then
@@ -168,9 +151,13 @@ if ! check_bridge_health; then
   exit 1
 fi
 
+if [[ -z "${LOCAL_AGENT_CONFIG:-}" && -f "$LOCAL_AGENT_HOME/config.yaml" ]]; then
+  export LOCAL_AGENT_CONFIG="$LOCAL_AGENT_HOME/config.yaml"
+fi
+
 if [[ "$MODE" == "sdk" ]]; then
   if [[ ! -x "$SDK_PYTHON" ]]; then
-    echo "ERROR: SDK Python interpreter not found or not executable at $SDK_PYTHON." >&2
+    echo "ERROR: SDK Python interpreter not found or not executable at: $SDK_PYTHON" >&2
     exit 1
   fi
   exec "$SDK_PYTHON" -m src.agent_core "$@"
@@ -181,12 +168,19 @@ if [[ -z "${AGY_BIN:-}" ]]; then
 fi
 
 if [[ ! -x "$AGY_BIN" ]]; then
-  echo "ERROR: agy CLI not found or not executable at $AGY_BIN." >&2
+  echo "ERROR: agy CLI not found or not executable at: $AGY_BIN" >&2
   echo "  Set AGY_BIN or pass --sdk to use the Python SDK REPL." >&2
   exit 1
 fi
 
-export GEMINI_API_KEY="local-llama-cpp"
-export GOOGLE_GEMINI_BASE_URL="${GOOGLE_GEMINI_BASE_URL:-http://127.0.0.1:${BRIDGE_PORT}}"
+export GEMINI_API_KEY="${GEMINI_API_KEY:-local-llama-cpp}"
+export GOOGLE_GEMINI_BASE_URL="${GOOGLE_GEMINI_BASE_URL:-http://${BRIDGE_HOST}:${BRIDGE_PORT}}"
+export GEMINI_API_BASE="${GEMINI_API_BASE:-http://${BRIDGE_HOST}:${BRIDGE_PORT}}"
+export OPENAI_API_BASE="${OPENAI_API_BASE:-http://${LLAMA_HOST}:${LLAMA_PORT}/v1}"
 
-exec "$AGY_BIN" --settings "$SETTINGS_FILE" "$@"
+if [[ -f "$SETTINGS_FILE" ]]; then
+  export AGY_SETTINGS="$SETTINGS_FILE"
+  exec "$AGY_BIN" --settings "$SETTINGS_FILE" "$@"
+fi
+
+exec "$AGY_BIN" "$@"
