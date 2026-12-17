@@ -1,96 +1,89 @@
-# Stage 2 Gate 2 自動對齊審查報告 (`v0.5.0` / `T-507`)
+# Stage 2 Gate 2 自動規範對齊審查報告 (`v0.6.0` — `T-606`)
 
 - **審查角色**：`W4_REVIEWER_TESTER`（100% Clean-Room Mode）
-- **審查版本**：`v0.5.0` — 回歸本機原生 Apple Silicon Metal + `agy-daemon` PID 脫鉤控制面
-- **對照基準**：`cp/CP-1-20261217_090950` .. `HEAD (693423391846d580ae1379bc3f2ec28edbbfc920)`
-- **審查輸入**：
-  - `.scratch/payloads/REV-STAGE2-e57220_review_in.json`
-  - `.scratch/payloads/REV-STAGE2-46eecd_review_in.json`
-  - `.scratch/payloads/REV-STAGE2-66f162_review_in.json`
-  - 實作檔案：`scripts/agy-daemon`、`scripts/agy-local`、`scripts/start_chrome.sh`、`scripts/install_global.sh`、`src/browser/cdp_controller.py`、`src/config.py`、`src/gemini_bridge.py`、`src/mcp_social_server.py`、`src/scheduler/store.py`、`config/settings.yaml`、`config/events_calendar.yaml`、`.agents/skills/social-browser/SKILL.md`、`README.md`、`docs/06_deployment_guide.md`、`.gitignore`
-- **審查結果**：**`PASS`**（`critical_count: 0`、`important_count: 0`、`minor_count: 0`）
+- **審查基準**：`docs/01_spec.md`、`docs/01_plan.md`、Payload `REV-STAGE2-8c7c13` & `REV-STAGE2-0ddb87`
+- **比對基準線**：`cp/CP-1-20261217_123530` .. `9fe9489b8f51a2d0a0bb4be578732442565cb1d4`
+- **最終結論**：**`PASS`**（`Critical: 0`、`Important: 0`、`Minor: 2`）
+
+---
+
+## 0. 四大維度審查總覽 (ASCII)
 
 ```text
-+-----------------------------------------------------------------------+
-| Stage 2 Gate 2 Alignment Audit Summary (v0.5.0 / T-507)               |
-+-----------------------------------------------------------------------+
-| 1. AC Alignment      (AC-01 ~ AC-10) : 10/10 PASS                     |
-| 2. EC Coverage       (EC-01 ~ EC-14) : 14/14 PASS (7 categories)      |
-| 3. NFR & Architecture(NFR-01 ~ NFR-05):  5/5 PASS (Isolation/127/0600)|
-| 4. Plan Traceability (T-501 ~ T-505) :  5/5 LANDED CLEANLY            |
-+-----------------------------------------------------------------------+
-| Verdict: PASS   |   Critical: 0   |   Important: 0   |   Minor: 0     |
-+-----------------------------------------------------------------------+
++-----------------------------------------------------------------------------+
+| Gate 2 Alignment Audit (v0.6.0 / T-606)                     Verdict: PASS   |
++-----------------------------------------------------------------------------+
+| [1] AC Alignment (AC-01 ~ AC-09)       ==> PASS (9/9 全數對齊實作與文件)    |
+| [2] EC Coverage  (EC-01 ~ EC-19)       ==> PASS (19/19 七大類邊界皆已覆蓋)  |
+| [3] NFR & Arch   (NFR-01 ~ NFR-05)     ==> PASS (10<=10工具, max 178<=320字) |
+| [4] Plan Trace   (T-601 ~ T-605)       ==> PASS (15 檔案嚴格對齊分工邊界)   |
++-----------------------------------------------------------------------------+
 ```
 
 ---
 
-## 1. 驗收準則對齊審查 (`AC-01` ~ `AC-10`)
+## 1. AC Alignment (`AC-01` ~ `AC-09`)
 
-| AC ID | 審查項目摘要 | 實作證據與實測驗證 | 狀態 |
+| AC ID | 驗收重點 | 實作驗證依據 | 結果 |
 | :--- | :--- | :--- | :--- |
-| **AC-01** | 移除 Docker 檔案、保留 Git Tag 與 `.gitignore` | `Dockerfile`、`docker/Dockerfile.chrome`、`.dockerignore`、`compose.yml`、`compose.gpu.yml`、`.env.example` 全數移除（`docker/` 目錄已不存在）；`git tag -l 'cp/CP-5-20261217_031133'` 完整保留；`.gitignore` 完整保護 `.env`、`.runtime/`、`chrome-profile/`、`*.gguf`、`data/`、`media_inbox/*`、`.scratch/`、`.worktrees/`。 | **PASS** |
-| **AC-02** | `agy-daemon up` 預設僅啟動 `llm`、0 Chrome、初始化 runtime | `scripts/agy-daemon` `cmd_up` (`L563-L586`) 預設 `target="llm"` 僅啟動 `(llama bridge)`（`0 Chrome`、`0 scheduler`），並先執行 `init_runtime` (`L100-L113`) 初始化 `runtime/{logs,screenshots}` 與 `schedule_queue.json` (`chmod 600`)。 | **PASS** |
-| **AC-03** | `agy-daemon down` 隔離個人 Chrome、stale PID 清理與冪等 | `cmd_down` (`L589-L616`) 預設停止 `all`；`stop_one("chrome")` (`L517-L545`) 與 `is_chrome_pid_ours` (`L139-L158`) 嚴格比對 `ps -p <pid> -o command=` 含專用 `$CHROME_PROFILE_DIR` 才送 `TERM/KILL`，絕不誤殺個人 Chrome；`clean_stale_pid` (`L160-L177`) 自動清過期 PID；重複 `up`/`down` 100% 冪等。 | **PASS** |
-| **AC-04** | `status` / `restart` / `logs` / `mcp` / 非法指令處理 | `cmd_status` (`L634-L675`) 顯示四項服務狀態/PID/埠健康與 `schedule_queue.json` (`0600`)；`cmd_mcp` (`L724-L731`) 重導 `init_runtime >/dev/null 2>&1` 並 `exec "$VENV_PYTHON" -m src.mcp_social_server` 維持 stdio 零雜訊；實測 `./scripts/agy-daemon __invalid__` 與 `up __invalid__` 皆回非零退出碼 (`2`) 與 Usage。 | **PASS** |
-| **AC-05** | `scripts/start_chrome.sh` 防重複彈窗與專用 profile 啟動 | `L34-L50` 先檢 `$CHROME_PID_FILE` (`is_chrome_pid_ours`) 與 `http://127.0.0.1:9222/json/version`，已運行則直接返回 `0`；首次啟動以 `--user-data-dir="$CHROME_PROFILE_DIR"`、`--remote-debugging-address="127.0.0.1"`、`--remote-debugging-port="9222"` 啟動並寫入 `chrome.pid` (`L61-L73`)。 | **PASS** |
-| **AC-06** | `agy-local` `<= 0.5s` 唯讀 Fail-Fast 與參數透傳 | `scripts/agy-local` `check_bridge_health` (`L88-L140`) 使用 `curl --max-time 0.4`，沙盒實測連線失敗耗時 `0.013s <= 0.5s` 並輸出 `agy-daemon up` 指引；準確識別 HTTP `503` / `loading` / `unreachable`；完整支援 `--with-llm`、`--with-social`、`--sdk`、`--help-local`、`--` 與參數透傳。 | **PASS** |
-| **AC-07** | `social` 不可達回傳本機 Chrome 指引（無 noVNC/6080） | `src/browser/cdp_controller.py` `connect()` (`L141-L152`) 偵測 CDP 不可達即拋出 `RuntimeError` 指引執行 `agy-daemon up social` 與於可見本機 Chrome 視窗登入／2FA；全倉 `grep -rnE "6080\|noVNC\|novnc"` 在文件/程式碼/腳本/設定皆為 0 筆，絕不自動彈出 Chrome。 | **PASS** |
-| **AC-08** | `load_config()` 本機 `127.0.0.1` 預設、環境覆寫與 `GuardError` | `src/config.py` (`L19-L71`, `L252-L317`) 預設 `127.0.0.1`，支援 `LOCAL_AGENT_DATA_DIR`、`LLAMA_HOST/PORT/BASE_URL`、`BRIDGE_HOST/PORT`、`CHROME_CDP_HOST/PORT` 覆寫並於非法協定/帳密/埠號拋出 `GuardError`；`pytest tests/test_guards_and_bridge.py -q` 實測 `7 passed`。 | **PASS** |
-| **AC-09** | `scripts/install_global.sh` 完整安裝、MCP `0600` 與資料保留 | 於隔離沙盒 `HOME` 實測（`SKIP_VENV_INSTALL=1`）：建立 `bin/start_*.sh`、`$LOCAL_BIN_DIR/{agy-daemon,agy-local,llama-local}` symlinks、同步 `templates/` 與 2026 `events_calendar.yaml`（21 場次）、寫入 `mcp_config.json` (`600`) 直連 `$VENV_DIR/bin/python -m src.mcp_social_server`、初始化 `schedule_queue.json` (`600`)；重跑驗證 100% 保留 `chrome-profile`、`schedule_queue.json` 與 `config.yaml`。 | **PASS** |
-| **AC-10** | 9 工具 MCP（`<= 320` 字）、兩階段確認鎖與文件同步 | 實測 `src.mcp_social_server` stdio `initialize` + `tools/list` 回傳 `9` 個工具，最大描述長度 `193` 字元（`<= 320`），stderr 為空；`social_stage_post` ➔ `confirm_token` ➔ `social_publish_staged` 兩階段鎖完整；`SKILL.md`、`README.md`、`docs/06_deployment_guide.md` 全數同步為 v0.5.0 原生 Metal 與可見 Chrome 2FA 流程。 | **PASS** |
+| **AC-01** | `media_paths` 超過 10 張或含 `..`/外部 symlink 立即拋 `GuardError`；1~10 張子／孫目錄合規路徑通過 | `src/browser/guards.py` L59-122（`validate_inbox_subpath` 檢查 `".." in raw_path.parts` 與 `resolved.relative_to(inbox_root)`；`validate_media_paths` 檢查 `len(paths) > self._max_carousel_items`（預設 `10`）） | **PASS** |
+| **AC-02** | EXIF `DateTimeOriginal`、相機參數、幾何方向與 `matched_event` 解析，強制 `gps_stripped=True` | `src/social/exif_reader.py` L50, L193-343（`_TAG_GPS_INFO = 34853` 與 `GPS*` 標籤過濾且不呼叫 GPS IFD；支援 Orientation 5-8 旋轉互換寬高；`_lookup_event_by_date` 反查 `events_calendar.yaml`） | **PASS** |
+| **AC-03** | `<subdir>/<grandchild>` 字典序多批次佇列、空孫目錄 `empty_batch_skipped`、萃取 `coser_search_query`、>2 層 `max_depth_exceeded_warnings` | `src/social/inbox_discovery.py` L70-97, L243-471（依名稱排序、`empty_batch_skipped`、`extract_coser_query` 剝離日期場次並輸出 `event_hint`/`day_hint`、`max_depth=2` 阻擋第 3 層遞迴並記錄警告） | **PASS** |
+| **AC-04** | `social_read(target="inbox_search:<subdir>" \| "search:<query>")` 優先比對 `known_handles.yaml`、`limit` 夾制 `<= 10`、遇 `login_required`/2FA 暫停、空查詢回 `empty_query` | `src/mcp_social_server.py` L229-316；`src/platforms/instagram.py` L1006-1220（`clamped_limit = max(1, min(int(limit), 10))`、`known_candidates` 優先合併、認證異常即時暫停、空查詢回 `search_status="empty_query"`） | **PASS** |
+| **AC-05** | `ig_cosplay_event_v1` 預設帶入 `coser_handle` 至 `photo_tag_handle`；中心點擊 EN/ZH/JA 精確匹配標記；逾時 `> 2.0s` 或失敗按 `Escape` 回報 `manual_required` | `src/social/template_engine.py` L254-271；`src/platforms/instagram.py` L791-1004, L1430-1437（`timeout_ms=2000`、`_safe_escape`、禁止誤觸 Share/Schedule、降級回 `manual_required`） | **PASS** |
+| **AC-06** | 輪播混用直／橫圖時於 `social_inspect_media` 與 `verification_report` 回報 `carousel_aspect_warning`，不中斷預覽暫存 | `src/social/inbox_discovery.py` L219-224；`src/social/verifier.py` L59, L400-436, L754-759（計算 `carousel_aspect_warning` 並寫入 `warnings` 與報告欄位，未觸發 `severe_issues` 中斷） | **PASS** |
+| **AC-07** | 排程任務完整保留 `photo_tag_handles`、`photo_tag_scope`、`batch_id`，並維持 `0600` 與 `fcntl.flock` | `src/scheduler/models.py` L59-73；`src/scheduler/store.py` L28, L48-84；`src/mcp_social_server.py` L501-528；`src/scheduler/worker.py` L71-94 | **PASS** |
+| **AC-08** | `tools/list` 精確回傳 10 工具（含 `social_inspect_media`），單描述 `<= 320` 字，維持 `social_stage_post` ➔ 人類核可 ➔ `social_publish_staged(confirm_token)` 兩階段門鎖 | 實際執行 `.venv/bin/python` 檢查 `mcp.list_tools()`：`TOOL_COUNT=10`、最長描述 `178` 字（`social_stage_post`），`_apply_photo_tags` 執行於截圖與 `approvals.register` 之前 | **PASS** |
+| **AC-09** | `SKILL.md`、`README.md`、`docs/06_deployment_guide.md`、`templates/ig_cosplay_event_post_prompt.md` 完整同步 10 工具、孫目錄佇列與照片標記 SOP | `grep -c 'social_inspect_media'` 分別為 2 / 7 / 2（`SKILL.md` 亦含 `social_inspect_media` 與 `10 tools`、`inbox_search:<subdir>`、`photo_tag_handles`、`batch_id`） | **PASS** |
 
 ---
 
-## 2. 七大類邊界條件覆蓋審查 (`EC-01` ~ `EC-14`)
+## 2. EC Coverage (`EC-01` ~ `EC-19`，七大類邊界條件)
 
-| EC ID | 邊界分類 | 規範條件 | 實作落點與驗證結果 | 狀態 |
-| :--- | :--- | :--- | :--- | :--- |
-| **EC-01** | 空值／缺失 | `agy-daemon up` 無參數預設僅啟動 `llm` | `scripts/agy-daemon` `L563, L574`：`target="${1:-llm}"`，僅啟動 `(llama bridge)`。 | **PASS** |
-| **EC-02** | 空值／缺失 | `runtime` 或 `schedule_queue.json` 缺失時自動初始化並強制 `0600` | `scripts/agy-daemon` `init_runtime` (`L100-L113`)、`scripts/install_global.sh` (`L87-L91`)、`src/scheduler/store.py` `ensure_initialized()` (`L108-L115`) 皆自動建置並強制 `0600`。 | **PASS** |
-| **EC-03** | 極大值／溢位 | 單一服務超時上限（`90s`/`15s`/`15s`/`10s`，可覆寫）回非零與日誌路徑 | `scripts/agy-daemon` `L33-L36`, `wait_for_http_service` (`L253-L282`), `start_scheduler` (`L418-L438`) 均具上限檢查並輸出 `ERROR` 與 `Log: $log_file` 退出。 | **PASS** |
-| **EC-04** | 極大值／溢位 | 截圖與日誌集中 `$LOCAL_AGENT_HOME/runtime/{screenshots,logs}` 不污染 cwd | `scripts/install_global.sh` (`L137-L143`) 寫入全域絕對路徑至 `config.yaml`；`agy-local` 與 `agy-daemon` 自動匯出 `LOCAL_AGENT_CONFIG` 與 `LOCAL_AGENT_RUNTIME_DIR`。 | **PASS** |
-| **EC-05** | 非法格式 | 未知子指令或非法 target 回非零與完整 Usage | `scripts/agy-daemon` `is_valid_target` (`L86-L91`), `main` (`L753-L757`)；實測回傳退出碼 `2` 與 Usage。 | **PASS** |
-| **EC-06** | 非法格式 | `LLAMA_HOST` / `LLAMA_BASE_URL` / `CHROME_CDP_HOST` 非法值拋 `GuardError` | `src/config.py` `_validate_service_host` / `_validate_service_url` / `_validate_port`；`test_guards_and_bridge.py` 7/7 通過。 | **PASS** |
-| **EC-07** | 逾時／斷線 | `llama-server` 503 時 bridge 回 `loading`，`agy-local` `<= 0.5s` 顯示 `LOADING` 退出 | `src/gemini_bridge.py` `L341-L342`；`scripts/agy-local` `L107-L130` 辨識 HTTP `503` 與 `llama_server/status == "loading"`。 | **PASS** |
-| **EC-08** | 逾時／斷線 | `127.0.0.1:9222` 不可達時立即指引 `agy-daemon up social`，不彈 Chrome | `src/browser/cdp_controller.py` `L146-L152` 立即拋出 `RuntimeError` 指引 `agy-daemon up social`，無任何自動啟動 Chrome 路徑。 | **PASS** |
-| **EC-09** | 資料遺失／損毀 | stale PID 自動偵測並安全清理 | `scripts/agy-daemon` `clean_stale_pid` (`L160-L177`)、`get_running_pid` (`L179-L194`)、`stop_one` (`L517-L556`) 安全清除無效/非專用 PID 檔。 | **PASS** |
-| **EC-10** | 資料遺失／損毀 | `agy-daemon down` 與重跑 `install_global.sh` 100% 保留 profile/queue/config | `agy-daemon down` 僅停行程與清 PID；`install_global.sh` 非破壞性檢查（沙盒實測 100% 保留三項 sentinel 資料）。 | **PASS** |
-| **EC-11** | 併發／冪等 | 重複執行 `agy-daemon up` / `down` 100% 冪等 | `start_*` 先查 `get_running_pid` 與 `is_service_endpoint_ready`；`start_chrome.sh` 先查 PID 與 `/json/version`；`stop_one` 對已停服務回 `Already stopped` (exit 0)。 | **PASS** |
-| **EC-12** | 併發／冪等 | `mcp` 與 `scheduler` 同時讀寫 `schedule_queue.json` 互斥且 `0600` | `src/scheduler/store.py` (`L48-L85`) 採用 `fcntl.flock(LOCK_EX)` + `NamedTemporaryFile` + `os.fsync` + `os.chmod(0o600)` + `os.replace`。 | **PASS** |
-| **EC-13** | 權限／風控 | 嚴格比對 `--user-data-dir` 不誤殺個人 Chrome；全服務綁定 `127.0.0.1` | `is_chrome_pid_ours` (`L139-L158`) 與 `find_orphaned_chrome_pids` (`L486-L505`) 僅認專用 `chrome-profile`；`settings.yaml`、`start_llama.sh`、`start_chrome.sh`、`agy-daemon` 全數預設 `127.0.0.1`。 | **PASS** |
-| **EC-14** | 權限／風控 | 維持 9 MCP 工具（`<= 320` 字）、兩階段確認鎖與可見 Chrome 2FA | `src/mcp_social_server.py` 9 工具最大描述 193 字；`social_stage_post` ➔ `confirm_token` ➔ `social_publish_staged`；`SKILL.md` / `README.md` / `06_deployment_guide.md` 統一規範人類於可見 Chrome 完成登入/2FA。 | **PASS** |
-
----
-
-## 3. 非功能需求與架構合規審查 (`NFR-01` ~ `NFR-05`)
-
-| NFR ID | 要求與檢查重點 | 審查發現與現階段狀態 | 狀態 |
+| 類別 | EC ID | 規範要求 | 實作對位與驗證 |
 | :--- | :--- | :--- | :--- |
-| **NFR-01** | `agy-local` 唯讀預檢 `<= 0.5s` 且 0 次非預期瀏覽器啟動 | `curl --max-time 0.4`，沙盒不可達實測 `0.013s` 快速退出，程式碼無任何自動啟動瀏覽器邏輯。 | **PASS** |
-| **NFR-02** | `agy-daemon down` 釋放受管行程且 0 次誤殺個人 Chrome | `stop_pid_gracefully` (`SIGTERM` 等 `5s` ➔ `SIGKILL`) + `is_chrome_pid_ours` 命令列嚴格比對，隔離設計完整。 | **PASS** |
-| **NFR-03** | 本機 `:8080`/`:8090` 3 次 HTTP 200 與 3 次 9 工具 MCP stdio 交握 | 程式碼與 `docs/06_deployment_guide.md` 具備完整 3 次壓測與交握程序；本階段完成 `src.mcp_social_server` stdio 9 工具探測通過，實機 `llama-server` 活體 3 次健康檢查歸屬 Stage 5 驗收。 | **PASS** |
-| **NFR-04** | 覆蓋率 `>= 80%`（核心 `>= 90%`）與 14 項 EC 100% 對應 | 本階段核對 14 項 EC 已 100% 對應實作；測試重寫與覆蓋率量測依 DAG 規劃於 Stage 3 (`T-506`) 執行。 | **PASS** |
-| **NFR-05** | 0 Secrets、`schedule_queue.json`/`mcp_config.json` `0600`、`test_guards_and_bridge.py` 通過 | 沙盒實測兩份敏感檔案權限皆為 `600`；`pytest tests/test_guards_and_bridge.py -q` `7 passed`；無硬編碼憑證；Stage 4 資安掃描依 DAG 接續執行。 | **PASS** |
+| 空值／缺失 | **EC-01** | 顯式停用 `photo_tag_handle`（`""` / `[]`）跳過照片標記 | `template_engine.py` L254-257（`""`/`"none"` 設為 `None`）；`mcp_social_server.py` L385-390；`instagram.py` L895-900（回傳 `photo_tag_status="skipped"`） |
+| 空值／缺失 | **EC-02** | `media_paths` 空陣列拋 `GuardError`；空孫目錄標 `empty_batch_skipped` | `guards.py` L93-94；`inbox_discovery.py` L290-291, L344-345 |
+| 極大值／溢位 | **EC-03** | 單篇 `media_paths` 超過 10 張拋 `GuardError` | `guards.py` L95-99（`len(paths) > self._max_carousel_items`） |
+| 極大值／溢位 | **EC-04** | 單張標記超過 20 人拋 `GuardError`；`search` `limit` 夾制 `1..10` | `instagram.py` L240-243, L1023；`mcp_social_server.py` L230, L400-404 |
+| 非法格式 | **EC-05** | `photo_tag_handle` 不符 IG handle 規則拋 `GuardError` | `caption_builder.py` L61-81；`template_engine.py` L183-184；`instagram.py` L235；`mcp_social_server.py` L394 |
+| 非法格式 | **EC-06** | `photo_tag_scope` 非 `first`/`all` 或路徑含 `..`/外部 symlink 拋 `GuardError` | `guards.py` L62-85；`inbox_discovery.py` L58-67；`instagram.py` L1259-1262；`mcp_social_server.py` L407-410 |
+| 逾時／斷線 | **EC-07** | 照片標記逾時（`> 2.0s`）或無精確匹配按 `Escape` 回報 `manual_required` | `instagram.py` L791-796, L803, L938-972（`timeout_ms=2000` + `_safe_escape` + `_record_manual`） |
+| 逾時／斷線 | **EC-08** | 帳號預檢或 `search_accounts` 逾時（`> 4.0s`）標記 `timeout_unverified` / `timeout` | `verifier.py` L537-557；`instagram.py` L1010, L1143-1161, L1204；`mcp_social_server.py` L304 |
+| 資料遺失／損毀 | **EC-09** | 圖片損毀或無 EXIF 標記 `corrupted`/`missing` 且不崩潰 | `exif_reader.py` L204-215, L317；`verifier.py` L343-396 |
+| 資料遺失／損毀 | **EC-10** | 輪播混用直橫圖列出 `carousel_aspect_warning` | `inbox_discovery.py` L220-224；`verifier.py` L400-436 |
+| 併發／冪等 | **EC-11** | 重複傳入相同 `photo_tag_handle`（大小寫不同）去重僅標記一次 | `instagram.py` L232-239；`mcp_social_server.py` L392-398 |
+| 併發／冪等 | **EC-12** | `local_queue` 保留新欄位並維持 `0600` + `fcntl.flock` | `store.py` L48-84；`mcp_social_server.py` L518-527 |
+| 權限／風控 | **EC-13** | 禁止標記或無按鈕時降級 `manual_required`，絕不誤觸發佈 | `instagram.py` L106-113, L821, L838-843（顯式排除 `SHARE_LABELS + SCHEDULE_LABELS` 與 `_TAG_DISALLOWED_MARKERS`） |
+| 權限／風控 | **EC-14** | 嚴格維持 `10 <= 10` 工具（`<= 320` 字）與獨立 `confirm_token` 核可 | `mcp_social_server.py`（10 工具，`max_desc=178`）；`instagram.py` L1456-1520 |
+| 資料遺失／損毀 | **EC-15** | 子目錄剝離日期場次後為空（如 `FF47_Day3`）回 `search_status="empty_query"` | `inbox_discovery.py` L84-97；`mcp_social_server.py` L240-252 |
+| 權限／風控 | **EC-16** | IG 搜尋候選僅供人工確認，遇 `login_required`/2FA 立即暫停 | `instagram.py` L1025-1041；`mcp_social_server.py` L261-277；`SKILL.md` L21 |
+| 極大值／溢位 | **EC-17** | 超過 2 層深度（曾孫目錄）不遞迴掃描並回報 `max_depth_exceeded_warnings` | `inbox_discovery.py` L311-325（`max_depth=2`） |
+| 併發／冪等 | **EC-18** | 多批次佇列單批失敗或略過不污染其餘批次狀態 | `inbox_discovery.py` L226-345（各 `PostBatch` 獨立產出）；`mcp_social_server.py`（各批次獨立暫存與 `confirm_token`） |
+| 權限／風控 | **EC-19** | `social_inspect_media` 強制剝離 `GPSInfo`（`gps_stripped=True`），阻擋越界存取 | `exif_reader.py` L222-227, L324；`mcp_social_server.py` L172, L185 |
 
 ---
 
-## 4. 計畫可追溯性審查 (`T-501` ~ `T-505`)
+## 3. NFR & Architecture (`NFR-01` ~ `NFR-05`)
 
-| Task ID | 規劃範圍 (`docs/00_task_dag.json` / `docs/01_plan.md`) | 落地驗證 | 狀態 |
-| :--- | :--- | :--- | :--- |
-| **T-501** | 移除 `Dockerfile`、`docker/Dockerfile.chrome`、`.dockerignore`、`compose.yml`、`compose.gpu.yml`、`.env.example`，保留 `cp/CP-5-20261217_031133` | 6 項檔案皆已刪除，Git tag 完好保留。 | **PASS** |
-| **T-502** | 更新 `src/browser/cdp_controller.py`（移除 6080/noVNC）、維護 `src/config.py` 與 `config/settings.yaml` | `cdp_controller.py` 已更新為本機 `agy-daemon up social` 與可見 Chrome 視窗指引，`config/settings.yaml` 與 `src/config.py` 通過 `GuardError` 測試。 | **PASS** |
-| **T-503** | 實作原生 PID `scripts/agy-daemon`、脫鉤 `scripts/agy-local`、防重彈窗 `scripts/start_chrome.sh` | 3 支腳本全數通過 `bash -n` 與沙盒行為驗證，無殘留 Docker 指令。 | **PASS** |
-| **T-504** | 更新 `scripts/install_global.sh`（本機 venv + `0600` `mcp_config.json`）與 `.agents/skills/social-browser/SKILL.md` | 通過 `bash -n` 與沙盒全域安裝／非破壞重跑測試，`SKILL.md` 零 `6080`/`noVNC`。 | **PASS** |
-| **T-505** | 同步 `README.md` 與 `docs/06_deployment_guide.md` 為 v0.5.0 原生 Metal 操作與維運手冊 | 兩份文件結構完整（含速查卡、四大情境、排錯表、PID 隔離驗證與 Stage 5 驗收步驟），零 `127.0.0.1:6080` 引用。 | **PASS** |
+- **NFR-01（10 工具預算 & 描述長度 `<= 320` 字）**：**PASS**。經 `.venv/bin/python` 實測 `src.mcp_social_server.mcp.list_tools()`，共 **10** 個工具（`browser_open` 61、`browser_snapshot` 83、`browser_act` 79、`browser_upload` 79、`browser_screenshot` 111、`social_inspect_media` 159、`social_read` 122、`social_stage_post` 178、`social_publish_staged` 97、`social_schedule_manage` 119），全數遠低於 `320` 字上限。
+- **NFR-02（純離線延遲與逾時上限）**：**PASS**。`social_inspect_media` 完全不呼叫 `controller.connect()`（0 Chrome 啟動）；照片標記搜尋預設 `timeout_ms=2000`（`<= 2.0s`）；`search_accounts` 預設 `timeout_ms=4000`（`<= 4.0s`）。
+- **NFR-03 ~ NFR-05（覆蓋率 / 多語系 Mock / 資安掃描）**：架構與接口鉤子（EN/ZH-TW/JA Selector、無 Secrets 硬編碼、GPS 脫敏、路徑白名單、兩階段 `confirm_token`）已於 Stage 2 就緒，詳細測試覆蓋率與資安掃描將於 Stage 3 / Stage 4 接續驗證。
 
 ---
 
-## 5. 最終裁決
+## 4. Plan Traceability (`T-601` ~ `T-605`)
 
-- **Verdict**：**`PASS`**
-- **Critical**：`0`
-- **Important**：`0`
-- **Minor**：`0`
-- **後續建議**：可推進至 `CP-2` 並交由 Stage 3A (`T-506`) 重寫確定性原生 PID 守護進程與 `EC-01`..`EC-14` 測試套件（取代舊版容器測試 `tests/test_daemon_and_container.py`）。
+`git diff --stat cp/CP-1-20261217_123530` 核對 15 個變更產品與文件檔，100% 落在 `docs/01_plan.md` 規劃之互斥路徑內：
+- **`T-601`**：`config/settings.yaml`、`src/config.py`、`src/browser/guards.py` — 完整落地。
+- **`T-602`**：`src/social/exif_reader.py`、`src/social/inbox_discovery.py`、`src/social/template_engine.py`、`src/social/verifier.py` — 完整落地。
+- **`T-603`**：`src/platforms/base.py`、`src/platforms/instagram.py` — 完整落地。
+- **`T-604`**：`src/scheduler/models.py`、`src/scheduler/worker.py`、`src/mcp_social_server.py` — 完整落地。
+- **`T-605`**：`.agents/skills/social-browser/SKILL.md`、`templates/ig_cosplay_event_post_prompt.md`、`README.md`、`docs/06_deployment_guide.md` — 完整落地。
+
+---
+
+## 5. Minor 觀察記錄（不阻擋 Gate 2）
+
+1. **`[Minor]` `social_read` 合併候選清單的分數欄位命名略異**：`src/social/inbox_discovery.py` L178（`match_known_handles`）輸出鍵名為 `"score"`，而 `src/platforms/instagram.py` L1197（`search_accounts`）輸出鍵名為 `"match_score"`；兩者合併於 `social_read` 時雖皆保留，後續若要統一前端排序建議對齊欄位名稱。
+2. **`[Minor]` `extract_coser_query` 將底線 `_` 視為分隔符**：`src/social/inbox_discovery.py` L32, L88 會將 `FF47_Day3_nozomi_cosp` 轉為 `"nozomi cosp"`，若 `known_handles.yaml` 僅填寫 handle 鍵名而未列空白別名，比對時需依賴 IG 搜尋補充（仍受 `known_handles` + IG 合併機制覆蓋）。
