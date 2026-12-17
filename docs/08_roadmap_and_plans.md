@@ -8,7 +8,8 @@
 
 | 版本 | 規劃主題 | 狀態 | 備註 / 恢復點 |
 | :--- | :--- | :--- | :--- |
-| **`v0.6.0`** | **EXIF/媒體檢視 MCP 工具（`social_inspect_media`）、`media_inbox` 子目錄找 Coser、孫目錄多批次佇列暨照片自動標記** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（新增第 10 工具 `social_inspect_media` 含 GPS 脫敏、子目錄 IG 搜尋找 Coser、孫目錄多批次佇列、預設照片自動標記與 10 張輪播檢核） |
+| **`v0.6.1`** | **取消全域安裝、收斂為專案內自包含範圍暨 `social_inspect_media` 權限白名單修復** | **`PLANNED`（下一目標）** | 移除 `~/.local-agent-up/` 與 `~/.local/bin/` 全域安裝依賴，統一以專案目錄（`.venv/`、`media_inbox/`、`.runtime/`、`chrome-profile/`、`config/settings.yaml`）為單一執行邊界，並於 `agy-local-settings.json` `permissions.allow` 補齊 `mcp(social_browser/social_inspect_media)` |
+| **`v0.6.0`** | **EXIF/媒體檢視 MCP 工具（`social_inspect_media`）、`media_inbox` 子目錄找 Coser、孫目錄多批次佇列暨照片自動標記** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（`cp/CP-5-20261217_130745`；新增第 10 工具 `social_inspect_media` 含 GPS 脫敏、子目錄 IG 搜尋找 Coser、孫目錄多批次佇列、預設照片自動標記與 10 張輪播檢核） |
 | **`v0.5.0`** | **回歸本機原生 Metal 與 `agy-daemon` PID 脫鉤控制面** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（`cp/CP-5-20261217_093004`；移除根目錄 Docker 檔案、釋放 ~10.4GB、驗證 3x Metal Healthcheck 與 3x 本機 venv 9 工具 MCP 交握） |
 | **`v0.4.0`** | 全容器化與 `agy-daemon` 控制面整合 | `COMPLETED (Archived in Git)` | 已於 `auto/dev` 通過 Stage 1~5（`cp/CP-5-20261217_031133`）；因 macOS Docker VM 缺乏 Metal 加速而於 `v0.5.0` 轉回本機原生 |
 | **`v0.3.1`** | `agy-local` 與背景守護程式脫鉤 Hotfix | `INTEGRATED -> v0.5.0` | 原生 Shell PID 脫鉤設計正式於 `v0.5.0` 完整落地 |
@@ -16,9 +17,88 @@
 | **`v0.2.0`** | IG 排程發文、Hashtag 正規化與內文 `@` 標註 | `COMPLETED` | 已通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（`cp/CP-5-20261216_012442`） |
 
 ```text
-  [v0.2.0] ──► [v0.3.0] ──► [v0.4.0 (Docker, Archived)] ──► [v0.5.0 COMPLETED] ──► [v0.6.0 COMPLETED]
-   排程/9工具   範本/EXIF     容器化基線 (cp/CP-5保留)         原生Metal+PID控制面   照片自動標記+原生輪播強化
+  [v0.2.0] ──► [v0.3.0] ──► [v0.4.0 (Docker)] ──► [v0.5.0] ──► [v0.6.0 COMPLETED] ──► [v0.6.1 PLANNED]
+   排程/9工具   範本/EXIF     容器化(封存)         原生Metal    EXIF MCP+自動標記      取消全域安裝+專案自包含+權限白名單
 ```
+
+---
+
+## `[v0.6.1]` 取消全域安裝、收斂為專案內自包含範圍暨 `social_inspect_media` 權限白名單修復規劃（Planned — Next Target）
+
+本節為 `local-agent-up` **`v0.6.1`** 規劃基準：針對實機操作 `v0.6.0` 時發現之兩大痛點——(1) 全域安裝 `~/.local-agent-up/` 與專案目錄 `./media_inbox/` 雙軌並存導致 `MediaGuard` 跨目錄權限衝突與多處複製維護、(2) `agy-local-settings.json` 的 `permissions.allow` 漏列 `mcp(social_browser/social_inspect_media)` 導致 Gemma 4 呼叫唯讀 EXIF 工具時被 `request-review` 權限攔截——全面**取消模型與工具之全域安裝**，將所有執行期、設定、收件匣、Chrome Profile 與權限白名單嚴格收斂至**專案目錄單一自包含邊界**。
+
+### 1. Before / After 執行邊界對比 (ASCII)
+
+```text
+[Before — v0.5.0/v0.6.0 全域安裝雙軌衝突]
+  ~/.local-agent-up/ (venv, config.yaml, media_inbox/, agy-local-settings.json [漏 social_inspect_media])
+  ~/.local/bin/{agy-daemon, agy-local, llama-local}
+  ~/.gemini/config/mcp_config.json (全域註冊)
+        ▲  ❌ 使用者把照片放進 <repo>/media_inbox/ ➔ MediaGuard 判定 outside ~/.local-agent-up/media_inbox/
+        └─ ❌ Gemma 4 呼叫 social_inspect_media ➔ permissions.allow 漏列被擋
+
+[After — v0.6.1 專案自包含單一範圍 (Project-Scoped Only)]
+  <REPO_ROOT>/
+   ├─ .venv/                       (專案唯一 Python 3.12 執行環境，無 ~/.local-agent-up/venv 複製)
+   ├─ scripts/agy-daemon           (直接讀寫 <REPO_ROOT>/.runtime/{*.pid, logs/, screenshots/, schedule_queue.json [0600]})
+   ├─ scripts/agy-local            (直接載入 <REPO_ROOT>/.runtime/agy-local-settings.json，唯讀 Fail-Fast <= 0.5s)
+   ├─ scripts/start_chrome.sh      (直接使用 <REPO_ROOT>/chrome-profile/，嚴格比對隔離個人 Chrome)
+   ├─ config/settings.yaml         (單一組態來源：media_inbox=./media_inbox、events_calendar=./config/events_calendar.yaml)
+   ├─ media_inbox/                 (唯一媒體白名單收件匣，支援 <子目錄>/<孫目錄> 多批次佇列)
+   ├─ templates/                   (ig_cosplay_event_caption.yaml & ig_cosplay_event_post_prompt.md)
+   └─ .runtime/agy-local-settings.json
+       └─ permissions.allow 完整收錄 5 個唯讀 MCP 工具：
+          ├─ mcp(social_browser/social_read)
+          ├─ mcp(social_browser/social_inspect_media)  ◄── 補齊！
+          ├─ mcp(social_browser/browser_open)
+          ├─ mcp(social_browser/browser_snapshot)
+          └─ mcp(social_browser/browser_screenshot)
+```
+
+### 2. 功能需求 (`FR-01` ~ `FR-04`)
+
+- **`FR-01` 取消全域安裝並收斂為專案初始化腳本 (`scripts/setup_mac.sh`, `scripts/install_global.sh`, `AGENTS.md`)**：
+  - 取消建立 `~/.local-agent-up/`、`~/.local/bin/{agy-daemon,agy-local,llama-local}` 全域 symlink 與 `~/.gemini/skills/social-browser/` 全域複製（移除或將 `scripts/install_global.sh` 改為/替換為專案內初始化腳本 `scripts/setup_project.sh`，並提供可選 `--cleanup-global` 協助安全移除舊版 `~/.local/bin/` symlink，**絕不刪除使用者既有 `chrome-profile` 與模型快取**）。
+  - 專案內 MCP 設定指向 `<REPO_ROOT>/.venv/bin/python -m src.mcp_social_server`（帶 `LOCAL_AGENT_CONFIG=<REPO_ROOT>/config/settings.yaml`），不再污染全域 `~/.local-agent-up/`。
+  - 補齊 `.runtime/agy-local-settings.json`（及產生邏輯）之 `permissions.allow` 清單，納入 **`"mcp(social_browser/social_inspect_media)"`**，確保 Gemma 4 呼叫 5 個唯讀 MCP 工具皆零阻擋，同時保留 5 個寫入／動作工具（`browser_act`, `browser_upload`, `social_stage_post`, `social_publish_staged`, `social_schedule_manage`）於 `permissions.ask`。
+- **`FR-02` `scripts/agy-daemon`、`scripts/agy-local`、`scripts/start_chrome.sh` 全面改以專案根目錄為預設邊界**：
+  - `LOCAL_AGENT_HOME` 預設改為專案根目錄 `$REPO_ROOT`（不再預設 `$HOME/.local-agent-up`）；所有執行期檔（`*.pid`, `logs/`, `screenshots/`, `schedule_queue.json` `0600`）集中於 `<REPO_ROOT>/.runtime/`（已列 `.gitignore`）。
+  - `VENV_PYTHON` 預設改為 `<REPO_ROOT>/.venv/bin/python`；`CHROME_PROFILE_DIR` 預設改為 `<REPO_ROOT>/chrome-profile`（`down chrome` 仍嚴格比對 `--user-data-dir=<REPO_ROOT>/chrome-profile`，100% 不誤殺個人 Chrome）。
+  - `scripts/agy-local` 預設讀取 `<REPO_ROOT>/.runtime/agy-local-settings.json`，維持 `<= 0.5s` 唯讀 Fail-Fast 與 `--with-llm` / `--with-social` / `--sdk` 旗標。
+  - 模型快取 `HF_HOME` 維持預設或可選指向專案 `.runtime/hf-cache`（由環境變數覆寫），不再寫入 `~/.local-agent-up/`。
+- **`FR-03` 組態與路徑解析一致化 (`config/settings.yaml`, `src/config.py`)**：
+  - 確認 `config/settings.yaml` 所有相對路徑（`media_inbox`, `.runtime/screenshots`, `.runtime/schedule_queue.json`, `chrome-profile`, `templates`, `config/events_calendar.yaml`）均以專案根目錄解析，杜絕全域與專案路徑分歧導致 `MediaGuard` 誤擋。
+- **`FR-04` 文件、Prompt 與測試同步 (`README.md`, `docs/06_deployment_guide.md`, `.agents/skills/social-browser/SKILL.md`, `templates/ig_cosplay_event_post_prompt.md`, `AGENTS.md`, `tests/`)**：
+  - 更新所有文件指令由全域 `agy-daemon` / `~/.local-agent-up/media_inbox/` 改為專案內 `./scripts/agy-daemon`、`./scripts/agy-local` 與 `./media_inbox/`。
+  - 更新 `tests/test_native_daemon_cli.py` 驗證專案自包含邊界、`permissions.allow` 必含 `mcp(social_browser/social_inspect_media)`、10 工具預算與個人 Chrome 隔離保護。
+
+### 3. 七大類邊界條件 (`EC-01` ~ `EC-14`)
+
+1. **空值／缺失**：`EC-01` 未設定 `LOCAL_AGENT_HOME` 時自動解析為專案根目錄 `$REPO_ROOT`（絕不回退建立 `~/.local-agent-up/`）；`EC-02` `.runtime/` 或 `.runtime/schedule_queue.json` 缺失時自動初始化並強制 `0600`。
+2. **極大值／溢位**：`EC-03` 服務啟動逾時（`llama` 90s / `bridge`/`chrome` 15s / `scheduler` 10s）明確回非零碼與 `.runtime/logs/<svc>.log` 路徑；`EC-04` 截圖與日誌集中寫入 `<REPO_ROOT>/.runtime/` 且全數列於 `.gitignore` 不污染 Git。
+3. **非法格式**：`EC-05` 非法 `agy-daemon` 子指令或服務目標回非零碼與 Usage；`EC-06` 傳入專案 `./media_inbox/` 以外路徑（含舊 `~/.local-agent-up/media_inbox/` 或 `..`）時 `MediaGuard` 明確拋 `GuardError`。
+4. **逾時／斷線**：`EC-07` `llama` 回傳 `503` 時 `agy-local` 於 `<= 0.5s` 回報 `LOADING` 退出；`EC-08` `social` 未啟動時 `social_read` 提示執行 `./scripts/agy-daemon up social`，而 `social_inspect_media` 仍可純離線 0 Chrome 執行。
+5. **資料遺失／損毀**：`EC-09` `.runtime/*.pid` 殘留 stale PID 自動清理；`EC-10` 重跑專案初始化腳本時 100% 保留既有 `chrome-profile/`、`media_inbox/`、`.runtime/schedule_queue.json` 與 `config/settings.yaml`。
+6. **併發／冪等**：`EC-11` 重複執行 `./scripts/agy-daemon up` / `down` 100% 冪等；`EC-12` 專案 `.venv` MCP 與 `scheduler` 併發讀寫 `.runtime/schedule_queue.json` 維持 `fcntl.flock` 與 `0600`。
+7. **權限／風控**：`EC-13` `down chrome` 嚴格比對 `--user-data-dir=<REPO_ROOT>/chrome-profile`，絕不誤殺個人 Chrome；`EC-14` `.runtime/agy-local-settings.json` 必將 5 個唯讀工具（含 `mcp(social_browser/social_inspect_media)`）列於 `permissions.allow`、5 個寫入／動作工具列於 `permissions.ask`，且維持 `10 <= 10` MCP 工具（單描述 `<= 320` 字）與兩階段 `confirm_token`。
+
+### 4. 非功能需求 (`NFR-01` ~ `NFR-05`)
+
+- `NFR-01`：專案初始化後 **0 檔案**寫入 `~/.local-agent-up/` 或 `~/.local/bin/`，所有狀態嚴格自包含於 `<REPO_ROOT>`。
+- `NFR-02`：`./scripts/agy-local` 唯讀健康預檢 `<= 0.5s` 且 0 非預期 Chrome 彈窗。
+- `NFR-03`：全專案行覆蓋率 `>= 80%`、核心模組（`src/social/`, `src/scheduler/`, `src/browser/guards.py`）`>= 90%`、14 項邊界對應率 `100%`。
+- `NFR-04`：Stage 4 資安掃描 `0` Secrets / `0` Critical-High-Medium 弱點、`0` 豁免。
+- `NFR-05`：Stage 5 實測專案 `.venv` 連續 3 次 `8080`/`8090` HTTP `200 OK`、3 次 10 工具 MCP stdio 交握與 `social_inspect_media` 直接讀取 `./media_inbox/` 零權限阻擋通過。
+
+### 5. 建議階段 2 平行 Worktree DAG (`T-611` ~ `T-615`)
+
+| Task ID | Batch | Role | Allowed Paths (嚴格互斥) | 核心職責 |
+| :--- | :--- | :--- | :--- | :--- |
+| **`T-611`** | Batch 1 | `W3_CODER` | `scripts/agy-daemon`, `scripts/agy-local`, `scripts/start_chrome.sh` | 預設邊界改為專案 `$REPO_ROOT`（`.venv/`、`.runtime/`、`chrome-profile/`、`config/settings.yaml`），保留個人 Chrome 隔離與冪等 |
+| **`T-612`** | Batch 1 | `W3_CODER` | `scripts/install_global.sh`, `scripts/setup_mac.sh`, `config/settings.yaml` | 取消全域安裝改為專案內初始化，產生 `.runtime/agy-local-settings.json`（`permissions.allow` 補齊 `mcp(social_browser/social_inspect_media)`）與專案級 MCP 設定 |
+| **`T-613`** | Batch 2 | `W3_CODER` | `AGENTS.md`, `README.md`, `docs/06_deployment_guide.md`, `.agents/skills/social-browser/SKILL.md`, `templates/ig_cosplay_event_post_prompt.md` | 同步所有文件與 Prompt 為專案自包含路徑（`./scripts/agy-daemon`、`./media_inbox/`） |
+| **`T-614`** | Gate 2 | `W4_REVIEWER_TESTER` | `docs/02_auto_review.md`, `.scratch/review/stage2_gate_result.json` | 乾淨上下文執行 `prepare-review --stage 2` 自動對齊審查（0 Critical / 0 Important ➔ `CP-2`） |
+| **`T-615`** | Stage 3A | `W4_REVIEWER_TESTER` | `tests/test_native_daemon_cli.py`, `docs/03_test_plan.md` | 更新專案自包含邊界、`permissions.allow` 含 `social_inspect_media` 與 `EC-01`~`EC-14` 離線測試套件 |
 
 ---
 
