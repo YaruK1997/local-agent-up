@@ -112,7 +112,7 @@ agy-local [選項] [-- 傳給 agy 的參數...]
      ```env
      LLAMA_BASE_URL=http://host.docker.internal:8080/v1
      ```
-  3. 啟動 `bridge`（或 `agy-daemon up bridge` / `agy-daemon up all`），`bridge` 容器透過 `extra_hosts: host.docker.internal:host-gateway` 轉發至宿主機 Metal `llama-server`。
+  3. 啟動 `bridge`（`agy-daemon up bridge`，如需 IG 操作可再加 `agy-daemon up social`；避免使用 `up all` 額外拉起容器版 `llama`），`bridge` 容器透過 `extra_hosts: host.docker.internal:host-gateway` 轉發至宿主機 Metal `llama-server`。
 
 ## noVNC (`http://127.0.0.1:6080`) 登入與 2FA 操作指引
 

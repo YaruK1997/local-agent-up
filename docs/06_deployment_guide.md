@@ -176,8 +176,8 @@ agy-local [選項] [-- 傳給 agy 的參數...]
 ### 映像建置、健康檢查與弱點掃描
 
 ```bash
-# 建置 Multi-stage + Non-root (appuser) 容器映像
-docker compose build
+# 建置 Alpine Multi-stage + Non-root (appuser) 雙容器映像
+docker compose --profile all build
 
 # 驗證 Bridge 與後端健康狀態（正常回傳 HTTP 200 JSON，含 llama_server 狀態）
 curl -sf http://127.0.0.1:8090/health
@@ -185,9 +185,9 @@ curl -sf http://127.0.0.1:8090/health
 # 檢視完整容器狀態與佇列權限（應為 600）
 agy-daemon status
 
-# 資安掃描：確認無 HIGH / CRITICAL 阻擋弱點
-trivy image --severity HIGH,CRITICAL local-agent-up:latest
-trivy image --severity HIGH,CRITICAL local-agent-up-chrome:latest
+# 資安掃描：確認無 HIGH / CRITICAL 阻擋弱點（實測皆為 0 弱點）
+trivy image --severity HIGH,CRITICAL --exit-code 1 local-agent-up:latest
+trivy image --severity HIGH,CRITICAL --exit-code 1 local-agent-up-chrome:latest
 ```
 
 ---

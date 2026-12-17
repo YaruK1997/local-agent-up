@@ -1,5 +1,22 @@
 # 變更紀錄 (`docs/07_changelog.md`)
 
+## `[v0.4.0]` — 2026-12-17
+
+### 新增功能 (Features)
+- **Alpine Multi-stage Non-root 容器映像 (`Dockerfile`, `docker/Dockerfile.chrome`, `.dockerignore`)**：主映像採 `python:3.12-alpine` 建置最小 `/opt/venv` 並以非 root `USER appuser`（UID 1000）搭配系統 `nodejs` (`PLAYWRIGHT_NODEJS_PATH=/usr/bin/node`) 運行；瀏覽器映像採 `alpine:latest`（Chromium + Xvfb + x11vnc + noVNC + websockify + `font-noto-cjk`），以 `USER appuser` 運行、強制檢核非空 `VNC_PASSWORD`，並透過內建 `cdp-relay.py` 將容器 `eth0:9222` 轉發至 `127.0.0.1:9222` 供 `local-agent-net` 內網安全互通。
+- **Docker Compose 編排與 GPU / Metal 覆寫 (`compose.yml`, `compose.gpu.yml`, `.env.example`, `.gitignore`)**：定義私有橋接網路 `local-agent-net` 與 `llm` / `social` / `mcp` Profiles；宿主機埠嚴格綁定 `127.0.0.1:`（`bridge:8090`、`noVNC:6080`），`llama:8080` 與 `chrome:9222` 僅 `expose` 於內網；配置 `shm_size: "2gb"`、五服務 `mem_limit` 與 `json-file`（`10m`/`3`）日誌輪替；持久化目錄集中於 `./data/{models,media_inbox,runtime,chrome-profile}`（與 `.env` 同列 `.gitignore`），`./templates` 與 `./config` 以 `:ro` 掛載；提供 `compose.gpu.yml`（NVIDIA CUDA）與 `.env.example`（含 Metal `host.docker.internal:8080` 範本）。
+- **統一控制面 `agy-daemon` 與脫鉤 `agy-local` (`scripts/agy-daemon`, `scripts/agy-local`, `scripts/start_chrome.sh`)**：`agy-daemon` 封裝 `docker compose` 支援 `up`（預設 `llm`）、`down`（預設 `all`）、`restart`、`status`、`logs` 與靜默 stdout 的 `mcp` stdio 入口，自動初始化 `./data/*` 與 `0600` `schedule_queue.json`，並於啟動 `social`/`all`/`chrome` 前強制阻擋空 `VNC_PASSWORD`；`agy-local` 脫鉤為 `<= 0.5s` 唯讀 Fail-Fast CLI（支援 `--with-llm` / `--with-social` / `--sdk` 與參數透傳，0 非預期彈窗）；`start_chrome.sh` 改委派 `agy-daemon up social`。
+- **容器感知組態與橋接／CDP 適配 (`src/config.py`, `src/browser/cdp_controller.py`, `src/gemini_bridge.py`, `config/settings.yaml`)**：支援 `LOCAL_AGENT_DATA_DIR` 與 `LLAMA_*`/`BRIDGE_*`/`CHROME_CDP_*` 環境變數覆寫及非法主機/URL `GuardError` 檢核；`ChromeCDPController._resolve_cdp_url()` 解析內網服務名為 IPv4 避免 Chromium 403，斷線錯誤明確引導 `agy-daemon up social` 與 `http://127.0.0.1:6080`；`gemini_bridge` 支援 `BRIDGE_HOST=0.0.0.0` 並於 `/health` 區分 `llama_server` `"ok"` / `"loading"` (`503`) / `"unreachable"`。
+- **輕量全域安裝、noVNC 2FA SOP 與部署文件 (`scripts/install_global.sh`, `.agents/skills/social-browser/SKILL.md`, `README.md`, `docs/06_deployment_guide.md`)**：同步 `~/.local/bin/{agy-daemon,agy-local}` symlink 與 `~/.gemini/config/mcp_config.json`（指向 `agy-daemon mcp`），更新 noVNC `http://127.0.0.1:6080` 2FA 人工接手與 `./data/` 跨機搬遷文件。
+
+### 驗證與品質指標 (Verification)
+- **Stage 3B R1–R3 (Exit 0)**：全套離線測試 `81 passed`（含 `tests/test_daemon_and_container.py` 14 項、`tests/test_guards_and_bridge.py` 7/7 及既有 `v0.2.0`/`v0.3.0` 全數通過）、全專案行覆蓋率 `86.4%`（`>= 80%`）、核心模組 `src/social/` `96.56%` / `src/scheduler/` `94.48%` / `src/browser/guards.py` `90.83%`（均 `>= 90%`）、`EC-01`~`EC-14` 對應率 `100%`、R3 雙跑 0 Flaky 且乾淨 `W4` 審查 `0 Critical / 0 Important`。
+- **Stage 4 資安掃描 (Exit 0)**：`0` Secrets、`0` Critical/High/Medium 弱點、`0` 過期豁免，Non-root `Dockerfile` 與 `0600` 佇列驗證通過。
+- **Stage 5 容器建置、Trivy 掃描與實測**：
+  - `trivy image --severity HIGH,CRITICAL --exit-code 1` 掃描 `local-agent-up:latest` 與 `local-agent-up-chrome:latest` 皆為 **0 High / 0 Critical 弱點**。
+  - `agy-daemon up` 預設僅啟 `llm`（0 Chrome / 0 彈窗）且連續 **3 次** `http://127.0.0.1:8090/health` 回傳 `HTTP 200`；`agy-local` 實測 `0.045s` Fail-Fast（`LOADING`）。
+  - `agy-daemon up social` 實證無 `VNC_PASSWORD` 拒絕啟動；設定 `.env` 後 `127.0.0.1:6080/vnc.html` 回傳 `HTTP 200`（`x11vnc -rfbauth -listen 127.0.0.1`）、宿主機 `127.0.0.1:9222` 拒絕外連、容器內 `bridge` 成功透過 Playwright CDP 連線 `http://172.21.0.4:9222`；連續 **3 次** `agy-daemon mcp` stdio 9 工具交握（最長描述 `193 <= 320` 字）通過並執行 `agy-daemon down` 完整釋放。
+
 ## `[v0.3.0]` — 2026-12-16
 
 ### 新增功能 (Features)

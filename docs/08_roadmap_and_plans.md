@@ -8,19 +8,19 @@
 
 | 版本 | 規劃主題 | 狀態 | 備註 / 恢復點 |
 | :--- | :--- | :--- | :--- |
-| **`v0.4.0`** | **全容器化與 `agy-daemon` 控制面整合** | **`PLANNED`（下一目標）** | 整併 `v0.3.1` 脫鉤設計與全套 Docker Compose（已透過 `/grill-me` 對齊六大決策） |
+| **`v0.4.0`** | **全容器化與 `agy-daemon` 控制面整合** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5（Alpine 0-CVE 雙映像、3x 健康探針 & 3x 9工具 MCP 實測，`CP-0` ~ `CP-5`） |
 | **`v0.3.1`** | `agy-local` 與背景守護程式脫鉤 Hotfix | `INTEGRATED -> v0.4.0` | 原生 Shell 脫鉤設計已升版整合至 `v0.4.0` `agy-daemon` 控制面 |
 | **`v0.3.0`** | IG 文案範本引擎、場次/EXIF/`@帳號`防錯校驗暨日文介面 | `COMPLETED` | 已通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（`cp/CP-5-20261216_105505`） |
 | **`v0.2.0`** | IG 排程發文、Hashtag 正規化與內文 `@` 標註 | `COMPLETED` | 已通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（`cp/CP-5-20261216_012442`） |
 
 ```text
-  [v0.2.0 COMPLETED] ──► [v0.3.0 COMPLETED] ──► (v0.3.1 脫鉤構想整合) ──► [v0.4.0 PLANNED]
+  [v0.2.0 COMPLETED] ──► [v0.3.0 COMPLETED] ──► (v0.3.1 脫鉤構想整合) ──► [v0.4.0 COMPLETED]
    Hashtag/@/排程/9工具     範本/EXIF/帳號/日文UI      agy-daemon 控制面         全容器化 + noVNC + Compose
 ```
 
 ---
 
-## `[v0.4.0]` 全容器化與 `agy-daemon` 控制面整合規劃（Planned — Next Target）
+## `[v0.4.0]` 全容器化與 `agy-daemon` 控制面整合規劃（Completed @ `CP-5`）
 
 本節為 `local-agent-up` **`v0.4.0`** 全容器化暨 `agy-daemon` 脫鉤架構基準（接續 `v0.3.0` 基線，整併並升級 `[v0.3.1]` 脫鉤設計為單一控制面），供全新 `/goal` 會話於隔離分支直接推進 Stage 1 ~ `CP-5` 與 Stage 5 容器探針驗證。
 
