@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import base64
 from datetime import datetime
+import ipaddress
 from pathlib import Path
+import socket
 from typing import Any
 
 import httpx
@@ -111,10 +113,27 @@ class ChromeCDPController:
         self._context: BrowserContext | None = None
         self._page: Page | None = None
 
+    def _resolve_cdp_url(self) -> str:
+        """Resolve Docker service hostnames to IPv4 so Chromium CDP accepts the Host header."""
+        host = self.cfg.browser.cdp_host.strip()
+        if host.lower() in {"127.0.0.1", "localhost"}:
+            return self.cfg.browser.cdp_url
+        try:
+            ipaddress.ip_address(host.strip("[]"))
+            return self.cfg.browser.cdp_url
+        except ValueError:
+            pass
+        try:
+            resolved_ip = socket.gethostbyname(host)
+            return f"http://{resolved_ip}:{self.cfg.browser.cdp_port}"
+        except OSError:
+            return self.cfg.browser.cdp_url
+
     async def is_cdp_reachable(self) -> bool:
+        cdp_url = self._resolve_cdp_url()
         try:
             async with httpx.AsyncClient(timeout=2.0) as client:
-                resp = await client.get(f"{self.cfg.browser.cdp_url}/json/version")
+                resp = await client.get(f"{cdp_url}/json/version")
                 return resp.status_code == 200
         except Exception:
             return False
@@ -123,16 +142,18 @@ class ChromeCDPController:
         if self._page and not self._page.is_closed():
             return self._page
 
+        cdp_url = self._resolve_cdp_url()
         if not await self.is_cdp_reachable():
             raise RuntimeError(
-                f"Cannot reach Chrome CDP at {self.cfg.browser.cdp_url}. "
-                "Start the dedicated persistent Chrome profile first with: ./scripts/start_chrome.sh"
+                f"Cannot reach Chrome CDP at {cdp_url} (configured: {self.cfg.browser.cdp_url}). "
+                "請執行 `agy-daemon up social` (run `agy-daemon up social`) to start the browser container, "
+                "and open http://127.0.0.1:6080 (noVNC) to complete login or 2FA manually."
             )
 
         if self._pw is None:
             self._pw = await async_playwright().start()
 
-        self._browser = await self._pw.chromium.connect_over_cdp(self.cfg.browser.cdp_url)
+        self._browser = await self._pw.chromium.connect_over_cdp(cdp_url)
         if self._browser.contexts:
             self._context = self._browser.contexts[0]
         else:
@@ -194,8 +215,15 @@ class ChromeCDPController:
         uid: str | None = None,
         text: str | None = None,
     ) -> dict[str, Any]:
-        page = await self.connect()
         action = action.lower().strip()
+        if action not in {"scroll_down", "scroll_up", "press", "click", "type"}:
+            raise GuardError(f"Unsupported browser action: {action!r}")
+        if action in {"click", "type"} and not uid:
+            raise GuardError(f"Action {action!r} requires a target element uid from browser_snapshot.")
+        if action == "type" and text is None:
+            raise GuardError("Action 'type' requires non-empty text.")
+
+        page = await self.connect()
 
         if action in {"scroll_down", "scroll_up"}:
             delta = 700 if action == "scroll_down" else -700
@@ -209,9 +237,6 @@ class ChromeCDPController:
             await human_jitter(0.3, 0.7)
             return {"status": "ok", "action": action, "key": key}
 
-        if not uid:
-            raise GuardError(f"Action {action!r} requires a target element uid from browser_snapshot.")
-
         locator = page.locator(f'[data-local-agent-uid="{uid}"]').first
         if await locator.count() == 0:
             raise GuardError(
@@ -224,18 +249,13 @@ class ChromeCDPController:
             await human_jitter(self.cfg.social.action_delay_min_sec, self.cfg.social.action_delay_max_sec)
             return {"status": "ok", "action": "click", "uid": uid, "url": page.url}
 
-        if action == "type":
-            if text is None:
-                raise GuardError("Action 'type' requires non-empty text.")
-            await locator.scroll_into_view_if_needed(timeout=5_000)
-            await locator.click(timeout=10_000)
-            await human_jitter(0.2, 0.5)
-            # Uses CDP Input.insertText so React & Meta Lexical editors update state reliably.
-            await page.keyboard.insert_text(text)
-            await human_jitter(0.3, 0.7)
-            return {"status": "ok", "action": "type", "uid": uid, "chars": len(text)}
-
-        raise GuardError(f"Unsupported browser action: {action!r}")
+        await locator.scroll_into_view_if_needed(timeout=5_000)
+        await locator.click(timeout=10_000)
+        await human_jitter(0.2, 0.5)
+        # Uses CDP Input.insertText so React & Meta Lexical editors update state reliably.
+        await page.keyboard.insert_text(text)
+        await human_jitter(0.3, 0.7)
+        return {"status": "ok", "action": "type", "uid": uid, "chars": len(text)}
 
     async def upload_files(
         self,

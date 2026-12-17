@@ -330,16 +330,25 @@ def create_app(cfg: AppConfig | None = None) -> FastAPI:
 
     @app.get("/health")
     async def health() -> dict[str, Any]:
-        llama_ok = False
+        llama_status = "unreachable"
+        llama_http_status: int | None = None
         try:
             async with httpx.AsyncClient(timeout=2.0) as client:
-                r = await client.get(f"http://{app_cfg.llama.host}:{app_cfg.llama.port}/health")
-                llama_ok = r.status_code == 200
+                r = await client.get(app_cfg.llama.health_url)
+                llama_http_status = r.status_code
+                if r.status_code == 200:
+                    llama_status = "ok"
+                elif r.status_code == 503:
+                    llama_status = "loading"
+                else:
+                    llama_status = "unreachable"
         except Exception:
-            llama_ok = False
+            llama_status = "unreachable"
+            llama_http_status = None
         return {
             "bridge": "ok",
-            "llama_server": "ok" if llama_ok else "unreachable",
+            "llama_server": llama_status,
+            "llama_http_status": llama_http_status,
             "llama_url": app_cfg.llama.base_url,
             "model": app_cfg.llama.model_alias,
         }

@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import yaml
 from pydantic import BaseModel, Field
@@ -15,9 +16,65 @@ GLOBAL_HOME = Path.home() / ".local-agent-up"
 GLOBAL_CONFIG_PATH = GLOBAL_HOME / "config.yaml"
 
 
+def _validate_service_host(host: str, field_name: str) -> str:
+    # Lazy import avoids a circular dependency with guards.py (which imports AppConfig at module level).
+    from src.browser.guards import GuardError
+
+    val = host.strip()
+    if not val:
+        raise GuardError(f"{field_name} must not be empty or whitespace.")
+    if any(ch.isspace() for ch in val):
+        raise GuardError(f"{field_name} must not contain whitespace: {host!r}")
+    if "://" in val or "/" in val or "@" in val or "?" in val or "#" in val:
+        raise GuardError(
+            f"{field_name} must be a bare host or IP without scheme, path, or credentials: {host!r}"
+        )
+    return val
+
+
+def _validate_service_url(url: str, field_name: str) -> str:
+    from src.browser.guards import GuardError
+
+    val = url.strip()
+    if not val:
+        raise GuardError(f"{field_name} must not be empty or whitespace.")
+    if any(ch.isspace() for ch in val):
+        raise GuardError(f"{field_name} must not contain whitespace: {url!r}")
+    parsed = urlparse(val)
+    if parsed.scheme not in {"http", "https"}:
+        raise GuardError(
+            f"{field_name} must use http or https scheme, got {parsed.scheme!r}."
+        )
+    if parsed.username or parsed.password or "@" in parsed.netloc:
+        raise GuardError(f"{field_name} must not contain embedded credentials.")
+    if not parsed.hostname:
+        raise GuardError(f"{field_name} must include a valid hostname.")
+    try:
+        _ = parsed.port
+    except ValueError as exc:
+        raise GuardError(f"{field_name} contains an invalid port: {url!r}") from exc
+    return val.rstrip("/")
+
+
+def _validate_port(raw_port: str, field_name: str) -> int:
+    from src.browser.guards import GuardError
+
+    val = raw_port.strip()
+    if not val:
+        raise GuardError(f"{field_name} must not be empty or whitespace.")
+    try:
+        port = int(val)
+    except ValueError as exc:
+        raise GuardError(f"{field_name} must be an integer port, got {raw_port!r}.") from exc
+    if not (1 <= port <= 65535):
+        raise GuardError(f"{field_name} must be between 1 and 65535, got {port}.")
+    return port
+
+
 class LlamaConfig(BaseModel):
     host: str = "127.0.0.1"
     port: int = 8080
+    base_url_override: str | None = None
     hf_repo: str = "ggml-org/gemma-4-E4B-it-GGUF:Q8_0"
     model_alias: str = "gemma-4-e4b-it"
     ctx_size: int = 16384
@@ -31,7 +88,18 @@ class LlamaConfig(BaseModel):
 
     @property
     def base_url(self) -> str:
+        if self.base_url_override:
+            return self.base_url_override.rstrip("/")
         return f"http://{self.host}:{self.port}/v1"
+
+    @property
+    def health_url(self) -> str:
+        if self.base_url_override:
+            base = self.base_url_override.rstrip("/")
+            if base.endswith("/v1"):
+                return f"{base[:-3]}/health"
+            return f"{base}/health"
+        return f"http://{self.host}:{self.port}/health"
 
 
 class BridgeConfig(BaseModel):
@@ -192,9 +260,58 @@ def load_config(path: Path | str | None = None) -> AppConfig:
         candidates.append(GLOBAL_CONFIG_PATH)
         candidates.append(DEFAULT_CONFIG_PATH)
 
+    cfg = AppConfig()
     for cfg_path in candidates:
         if cfg_path.exists():
             raw: dict[str, Any] = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
-            return AppConfig.model_validate(raw)
+            cfg = AppConfig.model_validate(raw)
+            break
 
-    return AppConfig()
+    raw_data_dir = os.environ.get("LOCAL_AGENT_DATA_DIR", "").strip()
+    if raw_data_dir:
+        data_path = Path(raw_data_dir).expanduser()
+        data_dir = data_path.resolve() if data_path.is_absolute() else (PROJECT_ROOT / data_path).resolve()
+        cfg.social.media_inbox_dir = str(data_dir / "media_inbox")
+        cfg.social.screenshots_dir = str(data_dir / "runtime" / "screenshots")
+        cfg.scheduler.queue_file = str(data_dir / "runtime" / "schedule_queue.json")
+        cfg.scheduler.pid_file = str(data_dir / "runtime" / "scheduler.pid")
+        cfg.browser.profile_dir = str(data_dir / "chrome-profile")
+
+    llama_host = os.environ.get("LLAMA_HOST")
+    if llama_host is not None and llama_host != "":
+        cfg.llama.host = _validate_service_host(llama_host, "LLAMA_HOST")
+
+    llama_port = os.environ.get("LLAMA_PORT")
+    if llama_port is not None and llama_port != "":
+        cfg.llama.port = _validate_port(llama_port, "LLAMA_PORT")
+
+    llama_base_url = os.environ.get("LLAMA_BASE_URL")
+    if llama_base_url is not None and llama_base_url != "":
+        cfg.llama.base_url_override = _validate_service_url(llama_base_url, "LLAMA_BASE_URL")
+
+    llama_model_alias = os.environ.get("LLAMA_MODEL_ALIAS")
+    if llama_model_alias is not None and llama_model_alias.strip() != "":
+        cfg.llama.model_alias = llama_model_alias.strip()
+
+    bridge_host = os.environ.get("BRIDGE_HOST")
+    if bridge_host is not None and bridge_host != "":
+        cfg.bridge.host = _validate_service_host(bridge_host, "BRIDGE_HOST")
+
+    bridge_port = os.environ.get("BRIDGE_PORT")
+    if bridge_port is not None and bridge_port != "":
+        cfg.bridge.port = _validate_port(bridge_port, "BRIDGE_PORT")
+
+    cdp_host = os.environ.get("CHROME_CDP_HOST")
+    if cdp_host is not None and cdp_host != "":
+        cfg.browser.cdp_host = _validate_service_host(cdp_host, "CHROME_CDP_HOST")
+
+    cdp_port = os.environ.get("CHROME_CDP_PORT")
+    if cdp_port is not None and cdp_port != "":
+        cfg.browser.cdp_port = _validate_port(cdp_port, "CHROME_CDP_PORT")
+
+    if cfg.llama.base_url_override is not None:
+        cfg.llama.base_url_override = _validate_service_url(
+            cfg.llama.base_url_override, "llama.base_url_override"
+        )
+
+    return cfg
