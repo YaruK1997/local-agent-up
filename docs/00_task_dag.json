@@ -1,6 +1,6 @@
 {
   "schema_version": "2.0",
-  "project_version": "v0.4.0",
+  "project_version": "v0.5.0",
   "execution_mode": "FULL_AUTO",
   "current_stage": "STAGE_2",
   "human_gates": {
@@ -9,9 +9,9 @@
   },
   "tasks": [
     {
-      "task_id": "T-401",
+      "task_id": "T-501",
       "stage": "STAGE_2",
-      "title": "Build multi-stage non-root Dockerfiles and .dockerignore",
+      "title": "Remove root Docker containerization files while preserving git tags",
       "worker_role": "W3_CODER",
       "depends_on": [],
       "required_checkpoints": ["CP-1"],
@@ -20,56 +20,33 @@
         "allowed_paths": [
           "Dockerfile",
           "docker/Dockerfile.chrome",
-          ".dockerignore"
+          ".dockerignore",
+          "compose.yml",
+          "compose.gpu.yml",
+          ".env.example"
         ],
         "forbidden_paths": []
       },
       "spec_refs": {
         "fr_ids": ["FR-01"],
         "ac_ids": ["AC-01"],
-        "ec_ids": ["EC-02", "EC-03", "EC-13", "EC-14"],
-        "nfr_ids": ["NFR-02"]
-      },
-      "verification_cmd": "grep -q '^USER appuser' Dockerfile && grep -q '^USER appuser' docker/Dockerfile.chrome"
-    },
-    {
-      "task_id": "T-402",
-      "stage": "STAGE_2",
-      "title": "Configure compose.yml, compose.gpu.yml, .env.example, and .gitignore",
-      "worker_role": "W3_CODER",
-      "depends_on": [],
-      "required_checkpoints": ["CP-1"],
-      "isolation": {
-        "mode": "GIT_WORKTREE",
-        "allowed_paths": [
-          "compose.yml",
-          "compose.gpu.yml",
-          ".env.example",
-          ".gitignore"
-        ],
-        "forbidden_paths": []
-      },
-      "spec_refs": {
-        "fr_ids": ["FR-02"],
-        "ac_ids": ["AC-02"],
-        "ec_ids": ["EC-03", "EC-04", "EC-10", "EC-13"],
+        "ec_ids": ["EC-13"],
         "nfr_ids": ["NFR-05"]
       },
-      "verification_cmd": ".venv/bin/python -c \"import yaml; d=yaml.safe_load(open('compose.yml')); assert 'local-agent-net' in d['networks']\""
+      "verification_cmd": "test ! -e Dockerfile && test ! -e compose.yml && test ! -e compose.gpu.yml && test ! -e .dockerignore && test ! -e .env.example && test ! -e docker/Dockerfile.chrome && git tag -l 'cp/CP-5-20261217_031133' | grep -q 'cp/CP-5-20261217_031133'"
     },
     {
-      "task_id": "T-403",
+      "task_id": "T-502",
       "stage": "STAGE_2",
-      "title": "Adapt config, CDP controller, and Gemini bridge for container networking",
+      "title": "Update CDP unreachable guidance to native Chrome and keep config guards",
       "worker_role": "W3_CODER",
       "depends_on": [],
       "required_checkpoints": ["CP-1"],
       "isolation": {
         "mode": "GIT_WORKTREE",
         "allowed_paths": [
-          "src/config.py",
           "src/browser/cdp_controller.py",
-          "src/gemini_bridge.py",
+          "src/config.py",
           "config/settings.yaml"
         ],
         "forbidden_paths": []
@@ -80,14 +57,14 @@
         "ec_ids": ["EC-06", "EC-07", "EC-08", "EC-12"],
         "nfr_ids": ["NFR-05"]
       },
-      "verification_cmd": ".venv/bin/python -m py_compile src/config.py src/browser/cdp_controller.py src/gemini_bridge.py && .venv/bin/python -m pytest tests/test_guards_and_bridge.py -q"
+      "verification_cmd": "/Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m py_compile src/browser/cdp_controller.py src/config.py && ! grep -q '6080' src/browser/cdp_controller.py && /Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m pytest tests/test_guards_and_bridge.py -q"
     },
     {
-      "task_id": "T-404",
+      "task_id": "T-503",
       "stage": "STAGE_2",
-      "title": "Implement agy-daemon control plane, decoupled agy-local, and start_chrome wrapper",
+      "title": "Implement native PID agy-daemon, decoupled agy-local, and safe start_chrome.sh",
       "worker_role": "W3_CODER",
-      "depends_on": ["T-401", "T-402", "T-403"],
+      "depends_on": ["T-501", "T-502"],
       "required_checkpoints": ["CP-1"],
       "isolation": {
         "mode": "GIT_WORKTREE",
@@ -99,47 +76,47 @@
         "forbidden_paths": []
       },
       "spec_refs": {
-        "fr_ids": ["FR-03"],
-        "ac_ids": ["AC-03", "AC-04", "AC-06"],
-        "ec_ids": ["EC-01", "EC-02", "EC-05"],
-        "nfr_ids": ["NFR-01"]
+        "fr_ids": ["FR-02", "FR-03"],
+        "ac_ids": ["AC-02", "AC-03", "AC-04", "AC-05", "AC-06"],
+        "ec_ids": ["EC-01", "EC-02", "EC-03", "EC-04", "EC-05", "EC-07", "EC-09", "EC-11", "EC-13"],
+        "nfr_ids": ["NFR-01", "NFR-02"]
       },
-      "verification_cmd": "bash -n scripts/agy-daemon scripts/agy-local scripts/start_chrome.sh"
+      "verification_cmd": "bash -n scripts/agy-daemon scripts/agy-local scripts/start_chrome.sh && ! scripts/agy-daemon __invalid__ >/dev/null 2>&1"
     },
     {
-      "task_id": "T-405",
+      "task_id": "T-504",
       "stage": "STAGE_2",
-      "title": "Update install_global.sh, social-browser SKILL.md, and README.md for v0.4.0",
+      "title": "Restore native venv global installer and visible Chrome 2FA SKILL.md",
       "worker_role": "W3_CODER",
-      "depends_on": ["T-404"],
+      "depends_on": ["T-503"],
       "required_checkpoints": ["CP-1"],
       "isolation": {
         "mode": "GIT_WORKTREE",
         "allowed_paths": [
           "scripts/install_global.sh",
-          ".agents/skills/social-browser/SKILL.md",
-          "README.md"
+          ".agents/skills/social-browser/SKILL.md"
         ],
         "forbidden_paths": []
       },
       "spec_refs": {
         "fr_ids": ["FR-05"],
         "ac_ids": ["AC-09", "AC-10"],
-        "ec_ids": ["EC-08", "EC-14"],
-        "nfr_ids": ["NFR-03"]
+        "ec_ids": ["EC-08", "EC-10", "EC-14"],
+        "nfr_ids": ["NFR-03", "NFR-05"]
       },
-      "verification_cmd": "bash -n scripts/install_global.sh"
+      "verification_cmd": "bash -n scripts/install_global.sh && ! grep -q '6080' .agents/skills/social-browser/SKILL.md && grep -q 'src.mcp_social_server' scripts/install_global.sh"
     },
     {
-      "task_id": "T-406",
+      "task_id": "T-505",
       "stage": "STAGE_2",
-      "title": "Update deployment and operations guide for containerized v0.4.0",
+      "title": "Update README.md and deployment guide for native Metal v0.5.0",
       "worker_role": "W3_CODER",
-      "depends_on": ["T-405"],
+      "depends_on": ["T-504"],
       "required_checkpoints": ["CP-1"],
       "isolation": {
         "mode": "GIT_WORKTREE",
         "allowed_paths": [
+          "README.md",
           "docs/06_deployment_guide.md"
         ],
         "forbidden_paths": []
@@ -148,16 +125,16 @@
         "fr_ids": ["FR-05"],
         "ac_ids": ["AC-10"],
         "ec_ids": ["EC-10", "EC-14"],
-        "nfr_ids": ["NFR-02", "NFR-03"]
+        "nfr_ids": ["NFR-03"]
       },
-      "verification_cmd": "test -s docs/06_deployment_guide.md"
+      "verification_cmd": "test -s README.md && test -s docs/06_deployment_guide.md && ! grep -q '127.0.0.1:6080' README.md && ! grep -q '127.0.0.1:6080' docs/06_deployment_guide.md"
     },
     {
-      "task_id": "T-407",
+      "task_id": "T-507",
       "stage": "STAGE_2",
       "title": "Automated Gate 2 alignment review by clean W4 reviewer",
       "worker_role": "W4_REVIEWER_TESTER",
-      "depends_on": ["T-406"],
+      "depends_on": ["T-505"],
       "required_checkpoints": ["CP-1"],
       "isolation": {
         "mode": "MAIN_READ_ONLY",
@@ -173,7 +150,31 @@
         "ec_ids": ["EC-01", "EC-02", "EC-03", "EC-04", "EC-05", "EC-06", "EC-07", "EC-08", "EC-09", "EC-10", "EC-11", "EC-12", "EC-13", "EC-14"],
         "nfr_ids": ["NFR-01", "NFR-02", "NFR-03", "NFR-04", "NFR-05"]
       },
-      "verification_cmd": ".venv/bin/python -c \"import json; d=json.load(open('.scratch/review/stage2_gate_result.json')); assert d['verdict']=='PASS'\""
+      "verification_cmd": "/Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -c \"import json; d=json.load(open('.scratch/review/stage2_gate_result.json')); assert d['verdict']=='PASS'\""
+    },
+    {
+      "task_id": "T-506",
+      "stage": "STAGE_3A",
+      "title": "Rewrite deterministic native PID daemon and EC-01..EC-14 test suite",
+      "worker_role": "W4_REVIEWER_TESTER",
+      "depends_on": ["T-507"],
+      "required_checkpoints": ["CP-2"],
+      "isolation": {
+        "mode": "MAIN_READ_ONLY",
+        "allowed_paths": [
+          "tests/test_daemon_and_container.py",
+          "tests/test_native_daemon_cli.py",
+          "docs/03_test_plan.md"
+        ],
+        "forbidden_paths": []
+      },
+      "spec_refs": {
+        "fr_ids": ["FR-01", "FR-02", "FR-03", "FR-04", "FR-05"],
+        "ac_ids": ["AC-01", "AC-02", "AC-03", "AC-04", "AC-05", "AC-06", "AC-07", "AC-08", "AC-09", "AC-10"],
+        "ec_ids": ["EC-01", "EC-02", "EC-03", "EC-04", "EC-05", "EC-06", "EC-07", "EC-08", "EC-09", "EC-10", "EC-11", "EC-12", "EC-13", "EC-14"],
+        "nfr_ids": ["NFR-01", "NFR-02", "NFR-03", "NFR-04", "NFR-05"]
+      },
+      "verification_cmd": "/Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m pytest tests/test_native_daemon_cli.py tests/test_guards_and_bridge.py -q"
     }
   ]
 }
