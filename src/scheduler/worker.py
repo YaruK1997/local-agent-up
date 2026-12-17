@@ -73,6 +73,8 @@ class ScheduleWorker:
             "mentions": None,
             "mention_mode": job.mention_mode,
             "collaborator": job.collaborator,
+            "photo_tag_handles": job.photo_tag_handles or None,
+            "photo_tag_scope": job.photo_tag_scope,
             "schedule_at": None,
             "schedule_mode": "local_queue",
         }

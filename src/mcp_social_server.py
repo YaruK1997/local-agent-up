@@ -1,4 +1,4 @@
-"""Compact 9-tool MCP server for persistent Chrome CDP and Instagram automation.
+"""Compact 10-tool MCP server for persistent Chrome CDP and Instagram automation.
 
 Designed specifically for lightweight 4B models (e.g., Gemma 4 E4B) so tool schemas
 stay concise, deterministic, and protected by human-in-the-loop guardrails.
@@ -16,13 +16,19 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from src.browser.cdp_controller import ChromeCDPController
-from src.browser.guards import GuardError, PublishApprovalStore
+from src.browser.guards import GuardError, MediaGuard, PublishApprovalStore
 from src.config import load_config
 from src.platforms.base import SocialPlatformAdapter
 from src.platforms.instagram import InstagramWebAdapter
 from src.scheduler.models import JobStatus, ScheduleJob, parse_schedule_time
 from src.scheduler.store import ScheduleStore
 from src.social.caption_builder import build_caption, validate_and_normalize_mention
+from src.social.exif_reader import inspect_image_exif
+from src.social.inbox_discovery import (
+    discover_inbox_batches,
+    extract_coser_query,
+    match_known_handles,
+)
 from src.social.template_engine import TemplateRenderResult, render_template
 from src.social.verifier import VerificationReport, run_pre_stage_verification
 
@@ -151,16 +157,164 @@ async def browser_screenshot(
 
 
 @mcp.tool()
+async def social_inspect_media(
+    path: str | None = None,
+    include_camera_exif: bool = True,
+) -> str:
+    """Inspect media_inbox/ offline (no Chrome): read GPS-stripped EXIF, match event calendar dates, and discover subdir/grandchild post batches with aspect warnings."""
+    try:
+        guard = MediaGuard(cfg)
+        inbox_dir = guard.inbox_dir
+        calendar_path = cfg.verification.resolved_events_calendar_path()
+        known_handles_path = cfg.verification.resolved_known_handles_path()
+
+        if path is not None:
+            target = guard.validate_inbox_subpath(path)
+            if target.is_file():
+                exif_info = inspect_image_exif(
+                    target,
+                    calendar_path=calendar_path,
+                    include_camera_exif=include_camera_exif,
+                )
+                return _json_reply(
+                    {
+                        "status": "ok",
+                        "mode": "single_file",
+                        "file": str(target),
+                        "exif": exif_info,
+                        "gps_stripped": True,
+                    }
+                )
+            batch_data = discover_inbox_batches(
+                inbox_dir=inbox_dir,
+                target_path=str(target),
+                allowed_extensions=set(cfg.social.allowed_media_extensions),
+                calendar_path=calendar_path,
+                known_handles_path=known_handles_path,
+                include_camera_exif=include_camera_exif,
+                max_depth=cfg.social.max_inbox_depth,
+                max_carousel_items=cfg.social.max_carousel_items,
+            )
+            return _json_reply({"status": "ok", "mode": "inbox_batches", **batch_data})
+
+        batch_data = discover_inbox_batches(
+            inbox_dir=inbox_dir,
+            target_path=None,
+            allowed_extensions=set(cfg.social.allowed_media_extensions),
+            calendar_path=calendar_path,
+            known_handles_path=known_handles_path,
+            include_camera_exif=include_camera_exif,
+            max_depth=cfg.social.max_inbox_depth,
+            max_carousel_items=cfg.social.max_carousel_items,
+        )
+        return _json_reply({"status": "ok", "mode": "inbox_batches", **batch_data})
+    except Exception as exc:
+        return _json_reply({"status": "error", "error": str(exc)})
+
+
+@mcp.tool()
 async def social_read(
     target: str = "feed",
     limit: int = 5,
     platform: str = "instagram",
 ) -> str:
-    """Read social media state. target: 'session' (check login), 'feed', '@username', or a full post URL."""
+    """Read social media state. target: 'session', 'feed', '@username', 'search:<query>', 'inbox_search:<subdir>', or a post URL."""
     try:
         adapter = _get_adapter(platform)
-        if target.strip().lower() == "session":
+        raw_target = target.strip()
+        lower_target = raw_target.lower()
+        if lower_target == "session":
             return _json_reply(await adapter.check_session())
+
+        if lower_target.startswith("search:") or lower_target.startswith("inbox_search:"):
+            clamped_limit = max(1, min(int(limit), 10))
+            query_meta: dict[str, Any] | None = None
+            if lower_target.startswith("inbox_search:"):
+                subdir_arg = raw_target[len("inbox_search:") :].strip()
+                subdir_path = MediaGuard(cfg).validate_inbox_subpath(subdir_arg)
+                query_meta = extract_coser_query(subdir_path.name)
+                query = str(query_meta["coser_search_query"]).strip()
+            else:
+                query = raw_target[len("search:") :].strip()
+
+            if not query:
+                empty_payload: dict[str, Any] = {
+                    "platform": adapter.platform_name,
+                    "target": raw_target,
+                    "query": "",
+                    "search_status": "empty_query",
+                    "candidates": [],
+                    "count": 0,
+                }
+                if query_meta is not None:
+                    empty_payload["event_hint"] = query_meta.get("event_hint")
+                    empty_payload["day_hint"] = query_meta.get("day_hint")
+                return _json_reply(empty_payload)
+
+            known_candidates = match_known_handles(
+                query, cfg.verification.resolved_known_handles_path()
+            )
+            ig_res = await adapter.search_accounts(query=query, limit=clamped_limit)
+            ig_status = str(
+                ig_res.get("search_status") or ig_res.get("status") or ""
+            ).strip().lower()
+            if ig_status in ("login_required", "human_verification_required"):
+                pause_payload: dict[str, Any] = {
+                    "platform": adapter.platform_name,
+                    "target": raw_target,
+                    "query": query,
+                    "status": ig_status,
+                    "search_status": ig_status,
+                    "candidates": [],
+                    "count": 0,
+                    "message": ig_res.get(
+                        "message",
+                        "Instagram authentication or manual verification is required before searching.",
+                    ),
+                }
+                if "screenshot_path" in ig_res:
+                    pause_payload["screenshot_path"] = ig_res["screenshot_path"]
+                return _json_reply(pause_payload)
+
+            merged: list[dict[str, Any]] = []
+            seen_handles: set[str] = set()
+            for cand in known_candidates:
+                handle = str(cand.get("handle") or "").strip().lstrip("@")
+                key = handle.lower()
+                if handle and key not in seen_handles:
+                    seen_handles.add(key)
+                    item = dict(cand)
+                    item["handle"] = handle
+                    item["source"] = "known_handles"
+                    merged.append(item)
+
+            for cand in ig_res.get("candidates") or []:
+                if not isinstance(cand, dict):
+                    continue
+                handle = str(cand.get("handle") or "").strip().lstrip("@")
+                key = handle.lower()
+                if handle and key not in seen_handles:
+                    seen_handles.add(key)
+                    item = dict(cand)
+                    item["handle"] = handle
+                    item.setdefault("source", "ig_search")
+                    merged.append(item)
+
+            merged = merged[:clamped_limit]
+            final_status = "ok" if merged else (ig_status or "no_results")
+            result_payload: dict[str, Any] = {
+                "platform": adapter.platform_name,
+                "target": raw_target,
+                "query": query,
+                "search_status": final_status,
+                "candidates": merged,
+                "count": len(merged),
+            }
+            if query_meta is not None:
+                result_payload["event_hint"] = query_meta.get("event_hint")
+                result_payload["day_hint"] = query_meta.get("day_hint")
+            return _json_reply(result_payload)
+
         return _json_reply(await adapter.read_content(target=target, limit=limit))
     except Exception as exc:
         return _json_reply({"status": "error", "error": str(exc)})
@@ -184,8 +338,11 @@ async def social_stage_post(
     template_vars: dict[str, Any] | None = None,
     collaborator: str | None = None,
     verify_before_stage: bool = True,
+    photo_tag_handles: list[str] | None = None,
+    photo_tag_scope: str | None = None,
+    batch_id: str | None = None,
 ) -> str:
-    """Stage a post (or template_id) with media_inbox/ files, hashtags, @mentions, optional collaborator, pre-stage verify, and schedule_at. Returns verification_report, screenshot, and confirm_token."""
+    """Stage a post (or template_id) with media_inbox/ files, hashtags, @mentions, collaborator, photo_tag_handles, pre-stage verify, and schedule_at. Returns preview and confirm_token."""
     try:
         adapter = _get_adapter(platform)
 
@@ -222,6 +379,35 @@ async def social_stage_post(
         norm_collaborator: str | None = None
         if eff_collaborator is not None:
             norm_collaborator = validate_and_normalize_mention(eff_collaborator).lstrip("@")
+
+        eff_photo_tag_handles: list[str] = []
+        raw_photo_tags: list[str]
+        if photo_tag_handles is not None:
+            raw_photo_tags = list(photo_tag_handles)
+        elif rendered is not None and rendered.photo_tag_handle:
+            raw_photo_tags = [rendered.photo_tag_handle]
+        else:
+            raw_photo_tags = []
+
+        seen_photo_tags: set[str] = set()
+        for raw_tag in raw_photo_tags:
+            norm_tag = validate_and_normalize_mention(raw_tag).lstrip("@")
+            key = norm_tag.lower()
+            if key not in seen_photo_tags:
+                seen_photo_tags.add(key)
+                eff_photo_tag_handles.append(norm_tag)
+
+        if len(eff_photo_tag_handles) > cfg.social.max_photo_tags:
+            raise GuardError(
+                f"Too many photo_tag_handles ({len(eff_photo_tag_handles)}); "
+                f"maximum allowed is {cfg.social.max_photo_tags}."
+            )
+
+        eff_photo_tag_scope = photo_tag_scope or cfg.social.default_photo_tag_scope
+        if eff_photo_tag_scope not in {"first", "all"}:
+            raise GuardError(
+                f"Invalid photo_tag_scope {eff_photo_tag_scope!r}; expected 'first' or 'all'."
+            )
 
         if eff_mention_mode not in {"typeahead", "plain"}:
             raise GuardError(
@@ -273,6 +459,7 @@ async def social_stage_post(
                 exif_max_day_diff=cfg.verification.exif_max_day_diff,
                 handle_check_timeout_sec=cfg.verification.handle_check_timeout_sec,
                 strict_verify=cfg.verification.strict_verify,
+                photo_tag_handles=eff_photo_tag_handles or None,
             )
             if verification_report.auth_required:
                 return _json_reply(
@@ -292,25 +479,53 @@ async def social_stage_post(
             preview_path = _generate_local_schedule_preview(
                 validated_files[0], cfg.social.resolved_screenshots_dir()
             )
-            job = schedule_store.create_pending_job(
-                media_paths=[str(p) for p in validated_files],
-                caption=built.caption,
-                schedule_at=parsed_dt.isoformat(),
-                platform=adapter.platform_name,
-                aspect_ratio=eff_aspect_ratio,
-                alt_text=alt_text,
-                location=location,
-                hashtags=built.hashtags,
-                mentions=built.mentions,
-                mention_mode=eff_mention_mode,  # type: ignore[arg-type]
-                schedule_mode="local_queue",
-                preview_screenshot_path=str(preview_path),
-                max_retries=cfg.scheduler.max_retries,
-                collaborator=norm_collaborator,
-                verification_summary=(
+            create_kwargs: dict[str, Any] = {
+                "media_paths": [str(p) for p in validated_files],
+                "caption": built.caption,
+                "schedule_at": parsed_dt.isoformat(),
+                "platform": adapter.platform_name,
+                "aspect_ratio": eff_aspect_ratio,
+                "alt_text": alt_text,
+                "location": location,
+                "hashtags": built.hashtags,
+                "mentions": built.mentions,
+                "mention_mode": eff_mention_mode,
+                "schedule_mode": "local_queue",
+                "preview_screenshot_path": str(preview_path),
+                "max_retries": cfg.scheduler.max_retries,
+                "collaborator": norm_collaborator,
+                "verification_summary": (
                     verification_report.summary() if verification_report else None
                 ),
-            )
+            }
+            extra_job_fields_supported = False
+            try:
+                store_sig = inspect.signature(schedule_store.create_pending_job)
+                if "photo_tag_handles" in store_sig.parameters:
+                    create_kwargs["photo_tag_handles"] = eff_photo_tag_handles
+                    create_kwargs["photo_tag_scope"] = eff_photo_tag_scope
+                    create_kwargs["batch_id"] = batch_id
+                    extra_job_fields_supported = True
+            except (TypeError, ValueError):
+                pass
+
+            job = schedule_store.create_pending_job(**create_kwargs)
+            if (
+                not extra_job_fields_supported
+                and (eff_photo_tag_handles or eff_photo_tag_scope != "first" or batch_id is not None)
+                and hasattr(schedule_store, "_locked")
+            ):
+                with schedule_store._locked():
+                    jobs = schedule_store._load_jobs_unlocked()
+                    for stored_job in jobs:
+                        if stored_job.job_id == job.job_id:
+                            stored_job.photo_tag_handles = list(eff_photo_tag_handles)
+                            stored_job.photo_tag_scope = eff_photo_tag_scope
+                            stored_job.batch_id = batch_id
+                            job = stored_job.model_copy(deep=True)
+                            break
+                    schedule_store._save_jobs_unlocked(jobs)
+
             reply: dict[str, Any] = {
                 "platform": job.platform,
                 "status": "staged_pending_confirmation",
@@ -322,6 +537,8 @@ async def social_stage_post(
                 "caption_preview": job.caption,
                 "hashtags": job.hashtags,
                 "mentions": job.mentions,
+                "photo_tag_handles": job.photo_tag_handles,
+                "photo_tag_scope": job.photo_tag_scope,
                 "screenshot_path": str(preview_path),
                 "verification_report": report_dict,
                 "message": (
@@ -332,6 +549,8 @@ async def social_stage_post(
             }
             if norm_collaborator is not None:
                 reply["collaborator"] = norm_collaborator
+            if job.batch_id is not None:
+                reply["batch_id"] = job.batch_id
             return _json_reply(reply)
 
         stage_kwargs: dict[str, Any] = {
@@ -357,6 +576,10 @@ async def social_stage_post(
                 accepts_var_kw or "collaborator" in sig.parameters
             ):
                 stage_kwargs["collaborator"] = norm_collaborator
+            if accepts_var_kw or "photo_tag_handles" in sig.parameters:
+                stage_kwargs["photo_tag_handles"] = eff_photo_tag_handles
+            if accepts_var_kw or "photo_tag_scope" in sig.parameters:
+                stage_kwargs["photo_tag_scope"] = eff_photo_tag_scope
         except (TypeError, ValueError):
             pass
 
@@ -365,6 +588,8 @@ async def social_stage_post(
             res["verification_report"] = report_dict
             if norm_collaborator is not None and "collaborator" not in res:
                 res["collaborator"] = norm_collaborator
+            if batch_id is not None and "batch_id" not in res:
+                res["batch_id"] = batch_id
         return _json_reply(res)
     except Exception as exc:
         return _json_reply({"status": "error", "error": str(exc)})
