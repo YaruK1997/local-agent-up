@@ -1,34 +1,42 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-GLOBAL_HOME="${LOCAL_AGENT_HOME:-$HOME/.local-agent-up}"
-LOCAL_BIN="${LOCAL_BIN:-$HOME/.local/bin}"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+LOCAL_AGENT_HOME="${LOCAL_AGENT_HOME:-$HOME/.local-agent-up}"
+LOCAL_BIN_DIR="${LOCAL_BIN_DIR:-${LOCAL_BIN:-$HOME/.local/bin}}"
 GEMINI_CONFIG_DIR="${GEMINI_CONFIG_DIR:-$HOME/.gemini/config}"
+GEMINI_SKILLS_DIR="${GEMINI_SKILLS_DIR:-$HOME/.gemini/skills}"
+SKIP_VENV_INSTALL="${SKIP_VENV_INSTALL:-0}"
 
-BIN_DIR="$GLOBAL_HOME/bin"
-VENV_DIR="$GLOBAL_HOME/venv"
-LOGS_DIR="$GLOBAL_HOME/runtime/logs"
-SHOTS_DIR="$GLOBAL_HOME/runtime/screenshots"
-INBOX_DIR="$GLOBAL_HOME/media_inbox"
-PROFILE_DIR="$GLOBAL_HOME/chrome-profile"
-TEMPLATES_DIR="$GLOBAL_HOME/templates"
-CONFIG_DIR="$GLOBAL_HOME/config"
-
-DATA_DIR="$ROOT_DIR/data"
-DATA_QUEUE_FILE="$DATA_DIR/runtime/schedule_queue.json"
+BIN_DIR="$LOCAL_AGENT_HOME/bin"
+VENV_DIR="$LOCAL_AGENT_HOME/venv"
+LOGS_DIR="$LOCAL_AGENT_HOME/runtime/logs"
+SHOTS_DIR="$LOCAL_AGENT_HOME/runtime/screenshots"
+INBOX_DIR="$LOCAL_AGENT_HOME/media_inbox"
+PROFILE_DIR="$LOCAL_AGENT_HOME/chrome-profile"
+TEMPLATES_DIR="$LOCAL_AGENT_HOME/templates"
+CONFIG_DIR="$LOCAL_AGENT_HOME/config"
+QUEUE_FILE="$LOCAL_AGENT_HOME/runtime/schedule_queue.json"
+CONFIG_FILE="$LOCAL_AGENT_HOME/config.yaml"
 
 FORCE=0
-WITH_HOST_VENV=0
 
 usage() {
   cat <<'EOF'
-Usage: install_global.sh [--force] [--with-host-venv]
+Usage: install_global.sh [--force] [-h|--help]
+
+Installs Local Agent Up into ~/.local-agent-up (native Metal llama.cpp + Python 3.12 venv + visible Chrome CDP).
 
 Options:
-  --force           Overwrite existing ~/.local-agent-up/config.yaml
-  --with-host-venv  Build host Python venv (~/.local-agent-up/venv) and legacy host launcher scripts
-  -h, --help        Show this help message
+  --force      Overwrite existing ~/.local-agent-up/config.yaml
+  -h, --help   Show this help message
+
+Environment:
+  LOCAL_AGENT_HOME   Base home directory (default: $HOME/.local-agent-up)
+  LOCAL_BIN_DIR      CLI symlink directory (default: $HOME/.local/bin)
+  GEMINI_CONFIG_DIR  Gemini config directory (default: $HOME/.gemini/config)
+  GEMINI_SKILLS_DIR  Gemini skills directory (default: $HOME/.gemini/skills)
+  SKIP_VENV_INSTALL  Set to 1 to skip Python venv creation and pip install
 EOF
 }
 
@@ -36,10 +44,6 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --force)
       FORCE=1
-      shift
-      ;;
-    --with-host-venv)
-      WITH_HOST_VENV=1
       shift
       ;;
     -h|--help)
@@ -54,151 +58,124 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-echo "==> [1/5] Initializing project ./data/* and global directories ..."
-mkdir -p \
-  "$DATA_DIR/models" \
-  "$DATA_DIR/media_inbox" \
-  "$DATA_DIR/runtime" \
-  "$DATA_DIR/runtime/screenshots" \
-  "$DATA_DIR/runtime/logs" \
-  "$DATA_DIR/chrome-profile"
+find_host_python() {
+  if command -v python3.12 >/dev/null 2>&1; then
+    command -v python3.12
+  elif command -v python3 >/dev/null 2>&1; then
+    command -v python3
+  elif [[ -x "$REPO_ROOT/.venv/bin/python" ]]; then
+    printf '%s' "$REPO_ROOT/.venv/bin/python"
+  else
+    return 1
+  fi
+}
 
-if [[ ! -f "$DATA_QUEUE_FILE" ]]; then
-  printf '{"jobs": []}\n' > "$DATA_QUEUE_FILE"
-fi
-chmod 0600 "$DATA_QUEUE_FILE"
-
+echo "==> [1/6] Preparing global directories under $LOCAL_AGENT_HOME ..."
 mkdir -p \
-  "$LOGS_DIR" \
-  "$SHOTS_DIR" \
+  "$BIN_DIR" \
+  "$CONFIG_DIR" \
+  "$TEMPLATES_DIR" \
   "$INBOX_DIR" \
   "$PROFILE_DIR" \
-  "$TEMPLATES_DIR" \
-  "$CONFIG_DIR" \
-  "$LOCAL_BIN" \
+  "$LOGS_DIR" \
+  "$SHOTS_DIR" \
+  "$LOCAL_BIN_DIR" \
+  "$GEMINI_CONFIG_DIR" \
+  "$GEMINI_SKILLS_DIR/social-browser" \
   "$GEMINI_CONFIG_DIR/skills/social-browser"
 
-echo "==> [2/5] Checking host Python venv mode ..."
-if [[ "$WITH_HOST_VENV" -eq 1 ]]; then
-  echo "    Building host venv into $VENV_DIR (--with-host-venv) ..."
-  if [[ ! -d "$VENV_DIR" ]]; then
-    uv venv --python 3.12 "$VENV_DIR"
-  fi
-  uv pip install --python "$VENV_DIR/bin/python" --reinstall "$ROOT_DIR"
+# Non-destructive schedule queue initialization with strict 0600 permissions
+if [[ ! -f "$QUEUE_FILE" ]]; then
+  printf '{"version":1,"jobs":[]}\n' > "$QUEUE_FILE"
+fi
+chmod 600 "$QUEUE_FILE"
+
+echo "==> [2/6] Setting up Python 3.12 runtime in $VENV_DIR (non-editable) ..."
+if [[ "$SKIP_VENV_INSTALL" == "1" ]]; then
+  echo "    SKIP_VENV_INSTALL=1: skipping venv creation and package installation."
 else
-  echo "    Lightweight global install (skipping host venv; pass --with-host-venv if needed)."
+  HOST_PYTHON="$(find_host_python)" || {
+    echo "ERROR: python3.12 or python3 is required to create $VENV_DIR." >&2
+    exit 1
+  }
+
+  if [[ ! -x "$VENV_DIR/bin/python" ]]; then
+    "$HOST_PYTHON" -m venv "$VENV_DIR"
+  fi
+
+  if [[ -x "$VENV_DIR/bin/pip" ]]; then
+    "$VENV_DIR/bin/pip" install "$REPO_ROOT"
+  elif command -v uv >/dev/null 2>&1; then
+    uv pip install --python "$VENV_DIR/bin/python" --reinstall "$REPO_ROOT"
+  else
+    "$VENV_DIR/bin/python" -m ensurepip --upgrade
+    "$VENV_DIR/bin/pip" install "$REPO_ROOT"
+  fi
 fi
 
-echo "==> [3/5] Syncing templates, calendar & writing global settings ..."
-for tmpl in "$ROOT_DIR"/templates/*.yaml; do
+PYTHON_BIN=""
+if [[ -x "$VENV_DIR/bin/python" ]]; then
+  PYTHON_BIN="$VENV_DIR/bin/python"
+elif PYTHON_BIN="$(find_host_python)"; then
+  :
+else
+  echo "ERROR: No Python interpreter found to render config and merge mcp_config.json." >&2
+  exit 1
+fi
+
+echo "==> [3/6] Syncing templates, 2026 events calendar & global config ..."
+for tmpl in "$REPO_ROOT"/templates/*.yaml; do
   if [[ -e "$tmpl" ]]; then
     cp "$tmpl" "$TEMPLATES_DIR/"
   fi
 done
-if [[ -f "$ROOT_DIR/config/events_calendar.yaml" ]]; then
-  cp "$ROOT_DIR/config/events_calendar.yaml" "$CONFIG_DIR/events_calendar.yaml"
+
+if [[ -f "$REPO_ROOT/config/events_calendar.yaml" ]]; then
+  cp "$REPO_ROOT/config/events_calendar.yaml" "$CONFIG_DIR/events_calendar.yaml"
 fi
 
-if [[ ! -f "$GLOBAL_HOME/config.yaml" || "$FORCE" -eq 1 ]]; then
-  cat >"$GLOBAL_HOME/config.yaml" <<'EOF'
-# Global Local Agent Up Configuration
-# Designed for Apple M3 (24GB Unified Memory) + llama.cpp + Gemma 4 E4B (Q8_0) + agy cli
+if [[ ! -f "$CONFIG_FILE" || "$FORCE" -eq 1 ]]; then
+  "$PYTHON_BIN" - "$REPO_ROOT/config/settings.yaml" "$CONFIG_FILE" "$LOCAL_AGENT_HOME" <<'PY'
+import re
+import sys
+from pathlib import Path
 
-llama:
-  host: "127.0.0.1"
-  port: 8080
-  hf_repo: "ggml-org/gemma-4-E4B-it-GGUF:Q8_0"
-  model_alias: "gemma-4-e4b-it"
-  ctx_size: 32768
-  n_gpu_layers: 99
-  batch_size: 2048
-  ubatch_size: 2048
-  image_max_tokens: 1120
-  temperature: 0.2
-  enable_jinja: true
-  enable_vision: true
+src_path = Path(sys.argv[1])
+dst_path = Path(sys.argv[2])
+home = sys.argv[3].rstrip("/")
 
-bridge:
-  host: "127.0.0.1"
-  port: 8090
-  slim_system_prompt: true
-  max_system_chars: 3200
-  max_tools: 12
-  priority_tool_prefixes:
-    - "browser_"
-    - "social_"
-    - "mcp_social_browser_"
-    - "mcp_"
-    - "call_mcp_tool"
-    - "read_file"
-    - "view_file"
-    - "list_dir"
-    - "list_directory"
-    - "write_file"
-    - "run_command"
+replacements = {
+    "profile_dir": f"{home}/chrome-profile",
+    "media_inbox_dir": f"{home}/media_inbox",
+    "screenshots_dir": f"{home}/runtime/screenshots",
+    "queue_file": f"{home}/runtime/schedule_queue.json",
+    "pid_file": f"{home}/runtime/scheduler.pid",
+    "templates_dir": f"{home}/templates",
+    "events_calendar_path": f"{home}/config/events_calendar.yaml",
+}
 
-browser:
-  mode: "dedicated_profile"
-  cdp_host: "127.0.0.1"
-  cdp_port: 9222
-  profile_dir: "~/.local-agent-up/chrome-profile"
-  chrome_executable: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-  headless: false
-  viewport:
-    width: 1280
-    height: 900
-  allowed_domains:
-    - "instagram.com"
-    - "www.instagram.com"
-    - "threads.net"
-    - "www.threads.net"
-    - "threads.com"
-    - "www.threads.com"
-    - "localhost"
-    - "127.0.0.1"
-
-social:
-  default_platform: "instagram"
-  media_inbox_dir: "~/.local-agent-up/media_inbox"
-  allowed_media_extensions:
-    - ".jpg"
-    - ".jpeg"
-    - ".png"
-    - ".webp"
-    - ".heic"
-    - ".mp4"
-    - ".mov"
-  max_media_size_mb: 100
-  publish_approval_required: true
-  action_delay_min_sec: 0.6
-  action_delay_max_sec: 1.5
-  screenshots_dir: "~/.local-agent-up/runtime/screenshots"
-
-scheduler:
-  enabled: true
-  default_mode: "local_queue"
-  default_timezone: "Asia/Taipei"
-  poll_interval_sec: 15
-  max_retries: 2
-  retry_backoff_sec: 30
-  queue_file: "~/.local-agent-up/runtime/schedule_queue.json"
-  pid_file: "~/.local-agent-up/runtime/scheduler.pid"
-
-verification:
-  templates_dir: "~/.local-agent-up/templates"
-  events_calendar_path: "~/.local-agent-up/config/events_calendar.yaml"
-  known_handles_path: null
-  verify_before_stage: true
-  strict_verify: false
-  exif_max_day_diff: 1
-  handle_check_timeout_sec: 5.0
-EOF
-  echo "    Wrote $GLOBAL_HOME/config.yaml"
+if src_path.exists():
+    lines = src_path.read_text(encoding="utf-8").splitlines()
+    out_lines = []
+    for line in lines:
+        updated = line
+        for key, value in replacements.items():
+            pattern = rf'^(\s*{re.escape(key)}:\s*)"[^"]*"(.*)$'
+            m = re.match(pattern, line)
+            if m:
+                updated = f'{m.group(1)}"{value}"{m.group(2)}'
+                break
+        out_lines.append(updated)
+    dst_path.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
+else:
+    raise SystemExit(f"ERROR: Missing template config at {src_path}")
+PY
+  echo "    Wrote $CONFIG_FILE"
 else
-  echo "    Keeping existing $GLOBAL_HOME/config.yaml (pass --force to overwrite)"
+  echo "    Keeping existing $CONFIG_FILE (pass --force to overwrite)"
 fi
 
-cat >"$GLOBAL_HOME/agy-local-settings.json" <<'EOF'
+cat >"$LOCAL_AGENT_HOME/agy-local-settings.json" <<'EOF'
 {
   "modelProvider": "gemini",
   "model": "Local Gemma 4 E4B (llama.cpp)",
@@ -240,21 +217,32 @@ cat >"$GLOBAL_HOME/agy-local-settings.json" <<'EOF'
 }
 EOF
 
-if [[ "$WITH_HOST_VENV" -eq 1 ]]; then
-  echo "    Installing legacy host launcher scripts into $BIN_DIR ..."
-  mkdir -p "$BIN_DIR"
-  cat >"$BIN_DIR/start_llama.sh" <<'EOF'
+echo "==> [4/6] Installing native service launchers into $BIN_DIR ..."
+cat >"$BIN_DIR/start_llama.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 
-HF_REPO="${LLAMA_HF_REPO:-ggml-org/gemma-4-E4B-it-GGUF:Q8_0}"
+LOCAL_AGENT_HOME="${LOCAL_AGENT_HOME:-$HOME/.local-agent-up}"
+CONFIG_FILE="${LOCAL_AGENT_CONFIG:-$LOCAL_AGENT_HOME/config.yaml}"
+
+DEFAULT_HF_REPO="ggml-org/gemma-4-E4B-it-GGUF:Q8_0"
+if [[ -z "${LLAMA_HF_REPO:-}" && -f "$CONFIG_FILE" ]]; then
+  PARSED_REPO="$(awk -F'"' '/^[[:space:]]*hf_repo:[[:space:]]*"/ {print $2; exit}' "$CONFIG_FILE" 2>/dev/null || true)"
+  if [[ -n "$PARSED_REPO" ]]; then
+    DEFAULT_HF_REPO="$PARSED_REPO"
+  fi
+fi
+
+HF_REPO="${LLAMA_HF_REPO:-$DEFAULT_HF_REPO}"
 ALIAS="${LLAMA_MODEL_ALIAS:-gemma-4-e4b-it}"
 HOST="${LLAMA_HOST:-127.0.0.1}"
 PORT="${LLAMA_PORT:-8080}"
 CTX="${LLAMA_CTX_SIZE:-32768}"
 IMG_MAX_TOKENS="${LLAMA_IMAGE_MAX_TOKENS:-1120}"
 
-echo "Starting llama-server ($HF_REPO) on http://$HOST:$PORT (Metal, --jinja, --mmproj-auto)..."
+export HF_HOME="${HF_HOME:-$HOME/.cache/huggingface}"
+
+echo "Starting llama-server ($HF_REPO) on http://$HOST:$PORT (Metal -ngl 99, --jinja, --mmproj-auto)..."
 exec llama-server \
   -hf "$HF_REPO" \
   --alias "$ALIAS" \
@@ -273,103 +261,42 @@ exec llama-server \
   --port "$PORT"
 EOF
 
-  cat >"$BIN_DIR/start_bridge.sh" <<'EOF'
+cat >"$BIN_DIR/start_bridge.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 
-GLOBAL_HOME="${LOCAL_AGENT_HOME:-$HOME/.local-agent-up}"
-export LOCAL_AGENT_CONFIG="${LOCAL_AGENT_CONFIG:-$GLOBAL_HOME/config.yaml}"
+LOCAL_AGENT_HOME="${LOCAL_AGENT_HOME:-$HOME/.local-agent-up}"
+export LOCAL_AGENT_CONFIG="${LOCAL_AGENT_CONFIG:-$LOCAL_AGENT_HOME/config.yaml}"
 
-exec "$GLOBAL_HOME/venv/bin/python" -m src.gemini_bridge
+exec "$LOCAL_AGENT_HOME/venv/bin/python" -m src.gemini_bridge "$@"
 EOF
 
-  cat >"$BIN_DIR/start_chrome.sh" <<'EOF'
+cp "$REPO_ROOT/scripts/start_chrome.sh" "$BIN_DIR/start_chrome.sh"
+
+cat >"$BIN_DIR/start_scheduler.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 
-GLOBAL_HOME="${LOCAL_AGENT_HOME:-$HOME/.local-agent-up}"
-CHROME_BIN="${CHROME_BIN:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
-PROFILE_DIR="${CHROME_PROFILE_DIR:-$GLOBAL_HOME/chrome-profile}"
-CDP_PORT="${CHROME_CDP_PORT:-9222}"
+LOCAL_AGENT_HOME="${LOCAL_AGENT_HOME:-$HOME/.local-agent-up}"
+export LOCAL_AGENT_CONFIG="${LOCAL_AGENT_CONFIG:-$LOCAL_AGENT_HOME/config.yaml}"
 
-mkdir -p "$PROFILE_DIR"
-
-if curl -sf "http://127.0.0.1:${CDP_PORT}/json/version" >/dev/null 2>&1; then
-  echo "Dedicated Chrome CDP is already running on http://127.0.0.1:${CDP_PORT}"
-  exit 0
-fi
-
-echo "Launching dedicated persistent Chrome profile at $PROFILE_DIR (CDP port $CDP_PORT)..."
-"$CHROME_BIN" \
-  --remote-debugging-port="$CDP_PORT" \
-  --user-data-dir="$PROFILE_DIR" \
-  --no-first-run \
-  --no-default-browser-check \
-  --window-size=1280,900 \
-  "https://www.instagram.com/" >/dev/null 2>&1 &
-
-for _ in $(seq 1 20); do
-  if curl -sf "http://127.0.0.1:${CDP_PORT}/json/version" >/dev/null 2>&1; then
-    echo "Chrome CDP ready at http://127.0.0.1:${CDP_PORT}"
-    exit 0
-  fi
-  sleep 0.5
-done
-
-echo "ERROR: Timed out waiting for Chrome CDP on port $CDP_PORT" >&2
-exit 1
+exec "$LOCAL_AGENT_HOME/venv/bin/python" -m src.scheduler.worker "$@"
 EOF
 
-  cat >"$BIN_DIR/start_scheduler.sh" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
+chmod +x \
+  "$BIN_DIR/start_llama.sh" \
+  "$BIN_DIR/start_bridge.sh" \
+  "$BIN_DIR/start_chrome.sh" \
+  "$BIN_DIR/start_scheduler.sh"
 
-GLOBAL_HOME="${LOCAL_AGENT_HOME:-$HOME/.local-agent-up}"
-LOGS_DIR="$GLOBAL_HOME/runtime/logs"
-PID_FILE="${SCHEDULER_PID_FILE:-$GLOBAL_HOME/runtime/scheduler.pid}"
-export LOCAL_AGENT_CONFIG="${LOCAL_AGENT_CONFIG:-$GLOBAL_HOME/config.yaml}"
+echo "==> [5/6] Creating global CLI symlinks in $LOCAL_BIN_DIR ..."
+ln -sf "$REPO_ROOT/scripts/agy-daemon" "$LOCAL_BIN_DIR/agy-daemon"
+ln -sf "$REPO_ROOT/scripts/agy-local" "$LOCAL_BIN_DIR/agy-local"
+ln -sf "$BIN_DIR/start_llama.sh" "$LOCAL_BIN_DIR/llama-local"
 
-if [[ "${1:-}" == "--status" ]]; then
-  exec "$GLOBAL_HOME/venv/bin/python" -m src.scheduler.worker --status
-fi
-
-if [[ -f "$PID_FILE" ]]; then
-  EXISTING_PID="$(tr -d '[:space:]' < "$PID_FILE" || true)"
-  if [[ -n "$EXISTING_PID" ]] && kill -0 "$EXISTING_PID" 2>/dev/null; then
-    echo "Scheduler worker is already running (PID $EXISTING_PID)."
-    exit 0
-  fi
-fi
-
-mkdir -p "$LOGS_DIR" "$(dirname "$PID_FILE")"
-nohup "$GLOBAL_HOME/venv/bin/python" -m src.scheduler.worker >"$LOGS_DIR/scheduler.log" 2>&1 &
-echo "Started scheduler worker in background (log: $LOGS_DIR/scheduler.log)."
-EOF
-
-  chmod +x \
-    "$BIN_DIR/start_llama.sh" \
-    "$BIN_DIR/start_bridge.sh" \
-    "$BIN_DIR/start_chrome.sh" \
-    "$BIN_DIR/start_scheduler.sh"
-fi
-
-echo "==> [4/5] Linking global commands into $LOCAL_BIN ..."
-ln -sf "$ROOT_DIR/scripts/agy-daemon" "$LOCAL_BIN/agy-daemon"
-ln -sf "$ROOT_DIR/scripts/agy-local" "$LOCAL_BIN/agy-local"
-
-echo "==> [5/5] Merging MCP config and syncing global skill ..."
-PYTHON_BIN=""
-if [[ -x "$ROOT_DIR/.venv/bin/python" ]]; then
-  PYTHON_BIN="$ROOT_DIR/.venv/bin/python"
-elif command -v python3 >/dev/null 2>&1; then
-  PYTHON_BIN="$(command -v python3)"
-else
-  echo "ERROR: Neither $ROOT_DIR/.venv/bin/python nor python3 was found." >&2
-  exit 1
-fi
-
+echo "==> [6/6] Updating $GEMINI_CONFIG_DIR/mcp_config.json and syncing SKILL.md ..."
 MCP_CONFIG_PATH="$GEMINI_CONFIG_DIR/mcp_config.json"
-"$PYTHON_BIN" - "$MCP_CONFIG_PATH" "$LOCAL_BIN/agy-daemon" <<'PY'
+"$PYTHON_BIN" - "$MCP_CONFIG_PATH" "$VENV_DIR/bin/python" "$CONFIG_FILE" <<'PY'
 import json
 import os
 import sys
@@ -377,7 +304,8 @@ import tempfile
 from pathlib import Path
 
 mcp_config_path = Path(sys.argv[1])
-agy_daemon_cmd = sys.argv[2]
+venv_python = sys.argv[2]
+config_file = sys.argv[3]
 
 data = {}
 if mcp_config_path.exists():
@@ -395,8 +323,11 @@ elif not isinstance(servers, dict):
     raise SystemExit(f"ERROR: 'mcpServers' in {mcp_config_path} must be a JSON object.")
 
 servers["social_browser"] = {
-    "command": agy_daemon_cmd,
-    "args": ["mcp"],
+    "command": venv_python,
+    "args": ["-m", "src.mcp_social_server"],
+    "env": {
+        "LOCAL_AGENT_CONFIG": config_file,
+    },
 }
 data["mcpServers"] = servers
 
@@ -415,12 +346,14 @@ except Exception:
     raise
 PY
 
-cp "$ROOT_DIR/.agents/skills/social-browser/SKILL.md" "$GEMINI_CONFIG_DIR/skills/social-browser/SKILL.md"
+cp "$REPO_ROOT/.agents/skills/social-browser/SKILL.md" "$GEMINI_SKILLS_DIR/social-browser/SKILL.md"
+cp "$REPO_ROOT/.agents/skills/social-browser/SKILL.md" "$GEMINI_CONFIG_DIR/skills/social-browser/SKILL.md"
 
 echo "Global installation complete!"
-echo "  Project data : $DATA_DIR"
-echo "  Runtime home : $GLOBAL_HOME"
-echo "  Daemon CLI   : $LOCAL_BIN/agy-daemon"
-echo "  Local CLI    : $LOCAL_BIN/agy-local"
-echo "  MCP config   : $MCP_CONFIG_PATH"
-echo "  Skill file   : $GEMINI_CONFIG_DIR/skills/social-browser/SKILL.md"
+echo "  Runtime home : $LOCAL_AGENT_HOME"
+echo "  Python venv  : $VENV_DIR"
+echo "  Daemon CLI   : $LOCAL_BIN_DIR/agy-daemon"
+echo "  Local CLI    : $LOCAL_BIN_DIR/agy-local"
+echo "  Llama server : $LOCAL_BIN_DIR/llama-local"
+echo "  MCP config   : $MCP_CONFIG_PATH (mode 0600)"
+echo "  Skill file   : $GEMINI_SKILLS_DIR/social-browser/SKILL.md"
