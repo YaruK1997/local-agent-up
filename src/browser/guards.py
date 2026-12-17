@@ -49,34 +49,60 @@ class MediaGuard:
         self._inbox = cfg.social.resolved_media_inbox()
         self._exts = {e.lower() for e in cfg.social.allowed_media_extensions}
         self._max_bytes = cfg.social.max_media_size_mb * 1024 * 1024
+        self._max_carousel_items = cfg.social.max_carousel_items
+        self._max_inbox_depth = cfg.social.max_inbox_depth
+
+    @property
+    def inbox_dir(self) -> Path:
+        return self._inbox.resolve()
+
+    def validate_inbox_subpath(self, rel_or_abs: str | Path) -> Path:
+        if isinstance(rel_or_abs, str) and not rel_or_abs.strip():
+            raise GuardError("Media inbox path must not be empty.")
+        raw_path = Path(rel_or_abs).expanduser()
+        if ".." in raw_path.parts:
+            raise GuardError(
+                f"Path traversal ('..') is not allowed in media_inbox path: {rel_or_abs!r}"
+            )
+
+        inbox_root = self._inbox.resolve()
+        if not raw_path.is_absolute():
+            inbox_candidate = (inbox_root / raw_path).resolve()
+            if inbox_candidate.exists():
+                resolved = inbox_candidate
+            else:
+                cwd_candidate = raw_path.resolve()
+                resolved = cwd_candidate if cwd_candidate.exists() else inbox_candidate
+        else:
+            resolved = raw_path.resolve()
+
+        try:
+            resolved.relative_to(inbox_root)
+        except ValueError as exc:
+            raise GuardError(
+                f"Media path {resolved} is outside allowed media_inbox ({inbox_root}). "
+                "Copy the file into media_inbox/ before uploading."
+            ) from exc
+
+        if not resolved.exists():
+            raise GuardError(f"Media path not found: {resolved}")
+
+        return resolved
 
     def validate_media_paths(self, paths: list[str]) -> list[Path]:
         if not paths:
             raise GuardError("At least one media file path is required.")
+        if len(paths) > self._max_carousel_items:
+            raise GuardError(
+                f"Too many media files ({len(paths)}); maximum allowed per post is "
+                f"{self._max_carousel_items}."
+            )
         self._inbox.mkdir(parents=True, exist_ok=True)
         resolved_list: list[Path] = []
         for raw in paths:
-            candidate = Path(raw).expanduser()
-            if not candidate.is_absolute():
-                # Allow relative paths either from media_inbox or project root
-                inbox_candidate = (self._inbox / candidate).resolve()
-                if inbox_candidate.exists():
-                    candidate = inbox_candidate
-                else:
-                    candidate = candidate.resolve()
-            else:
-                candidate = candidate.resolve()
-
-            if not candidate.exists() or not candidate.is_file():
+            candidate = self.validate_inbox_subpath(raw)
+            if not candidate.is_file():
                 raise GuardError(f"Media file not found: {candidate}")
-
-            try:
-                candidate.relative_to(self._inbox)
-            except ValueError as exc:
-                raise GuardError(
-                    f"Media path {candidate} is outside allowed media_inbox ({self._inbox}). "
-                    "Copy the file into media_inbox/ before uploading."
-                ) from exc
 
             if candidate.suffix.lower() not in self._exts:
                 raise GuardError(

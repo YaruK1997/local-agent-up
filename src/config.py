@@ -167,6 +167,11 @@ class SocialConfig(BaseModel):
         default_factory=lambda: [".jpg", ".jpeg", ".png", ".webp", ".heic", ".mp4", ".mov"]
     )
     max_media_size_mb: int = 100
+    max_carousel_items: int = 10
+    max_photo_tags: int = 20
+    max_inbox_depth: int = 2
+    auto_search_coser: bool = True
+    default_photo_tag_scope: str = "first"
     publish_approval_required: bool = True
     action_delay_min_sec: float = 0.6
     action_delay_max_sec: float = 1.5
@@ -312,6 +317,26 @@ def load_config(path: Path | str | None = None) -> AppConfig:
     if cfg.llama.base_url_override is not None:
         cfg.llama.base_url_override = _validate_service_url(
             cfg.llama.base_url_override, "llama.base_url_override"
+        )
+
+    from src.browser.guards import GuardError
+
+    if cfg.social.max_carousel_items < 1:
+        raise GuardError(
+            f"social.max_carousel_items must be >= 1, got {cfg.social.max_carousel_items}."
+        )
+    if cfg.social.max_photo_tags < 1:
+        raise GuardError(
+            f"social.max_photo_tags must be >= 1, got {cfg.social.max_photo_tags}."
+        )
+    if cfg.social.max_inbox_depth < 1:
+        raise GuardError(
+            f"social.max_inbox_depth must be >= 1, got {cfg.social.max_inbox_depth}."
+        )
+    if cfg.social.default_photo_tag_scope not in {"first", "all"}:
+        raise GuardError(
+            "social.default_photo_tag_scope must be 'first' or 'all', "
+            f"got {cfg.social.default_photo_tag_scope!r}."
         )
 
     return cfg
