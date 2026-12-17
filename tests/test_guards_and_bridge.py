@@ -190,7 +190,7 @@ def test_bridge_models_and_count_tokens_endpoints() -> None:
 
 
 @pytest.mark.asyncio
-async def test_mcp_server_exposes_exactly_9_tools() -> None:
+async def test_mcp_server_exposes_exactly_10_tools() -> None:
     tools = await social_mcp.list_tools()
     names = sorted(t.name for t in tools)
     assert names == [
@@ -199,9 +199,11 @@ async def test_mcp_server_exposes_exactly_9_tools() -> None:
         "browser_screenshot",
         "browser_snapshot",
         "browser_upload",
+        "social_inspect_media",
         "social_publish_staged",
         "social_read",
         "social_schedule_manage",
         "social_stage_post",
     ]
+    assert len(names) <= 10
     assert all(len((t.description or "").strip()) <= 320 for t in tools)

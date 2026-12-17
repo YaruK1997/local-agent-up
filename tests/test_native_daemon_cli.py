@@ -1,7 +1,7 @@
 """Offline deterministic tests for v0.5.0 native Metal & PID-based agy-daemon control plane,
 agy-local read-only Fail-Fast launcher, start_chrome.sh personal Chrome isolation,
 install_global.sh sandboxed installation, config/CDP/bridge health, flock concurrency,
-9-tool MCP budget, and documentation consistency.
+10-tool MCP budget, and documentation consistency.
 """
 
 from __future__ import annotations
@@ -1219,19 +1219,20 @@ def test_t_r2_ec12_schedule_store_concurrent_flock_and_0600_mode(tmp_path: Path)
 
 
 # ---------------------------------------------------------------------------
-# 12. AC-10 / EC-14: 9 MCP Tools, confirm_token Gating & Zero noVNC in Docs
+# 12. AC-10 / EC-14: 10 MCP Tools, confirm_token Gating & Zero noVNC in Docs
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
 async def test_t_r1_ac10_ec14_mcp_9_tool_budget_confirm_token_and_docs_no_novnc() -> None:
     """T-R1-AC10 (AC-10) / T-R2-EC14 (EC-14):
-    Verify MCP server exposes exactly 9 tools (each description <= 320 chars),
-    retains two-phase confirm_token gating on social_publish_staged, and SKILL.md /
-    README.md / docs/06_deployment_guide.md contain zero 127.0.0.1:6080 or noVNC references.
+    Verify MCP server exposes exactly 10 tools (<= 10, including social_inspect_media,
+    each description <= 320 chars), retains two-phase confirm_token gating on
+    social_publish_staged, and SKILL.md / README.md / docs/06_deployment_guide.md
+    contain zero 127.0.0.1:6080 or noVNC references.
     """
     tools = await social_mcp.list_tools()
-    assert len(tools) == 9
+    assert len(tools) == 10
     names = sorted(t.name for t in tools)
     assert names == [
         "browser_act",
@@ -1239,6 +1240,7 @@ async def test_t_r1_ac10_ec14_mcp_9_tool_budget_confirm_token_and_docs_no_novnc(
         "browser_screenshot",
         "browser_snapshot",
         "browser_upload",
+        "social_inspect_media",
         "social_publish_staged",
         "social_read",
         "social_schedule_manage",

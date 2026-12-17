@@ -177,9 +177,10 @@ async def test_t_r1_ac_08_and_ec_11_scheduler_preserves_caption_collab_and_summa
 async def test_t_r1_ac_09_and_ac_10_mcp_9_tools_template_stage_and_verify(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """T-R1-AC-09 & T-R1-AC-10: MCP keeps 9 tools (<=320 chars), stages template post with verification_report, and requires explicit confirm."""
+    """T-R1-AC-09 & T-R1-AC-10: MCP keeps 10 tools (<=10, including social_inspect_media, <=320 chars), stages template post with verification_report, and requires explicit confirm."""
     tools = await srv.mcp.list_tools()
-    assert len(tools) == 9
+    assert len(tools) == 10
+    assert any(t.name == "social_inspect_media" for t in tools)
     assert all(len((t.description or "").strip()) <= 320 for t in tools)
 
     img_path, adapter, _ = _configure_v3_server(tmp_path, monkeypatch)

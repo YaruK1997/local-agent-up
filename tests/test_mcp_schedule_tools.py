@@ -1,4 +1,4 @@
-"""Integration tests for the 9-tool MCP server and social_schedule_manage."""
+"""Integration tests for the 10-tool MCP server and social_schedule_manage."""
 
 from __future__ import annotations
 
@@ -74,9 +74,10 @@ def _configure_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[
 async def test_t_r1_ac_10_mcp_9_tools_schema_and_schedule_manage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """T-R1-AC-10: Strictly 9 MCP tools with <=320-char docstrings and full social_schedule_manage lifecycle."""
+    """T-R1-AC-10: Strictly 10 MCP tools (<=10, including social_inspect_media) with <=320-char docstrings and full social_schedule_manage lifecycle."""
     tools = await srv.mcp.list_tools()
-    assert len(tools) == 9
+    assert len(tools) == 10
+    assert any(t.name == "social_inspect_media" for t in tools)
     assert all(len((t.description or "").strip()) <= 320 for t in tools)
 
     img_path, stub, store = _configure_server(tmp_path, monkeypatch)

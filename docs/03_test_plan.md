@@ -1,49 +1,48 @@
-# 階段 3A 測試計畫 (`docs/03_test_plan.md`, `v0.5.0`)
+# 階段 3A 測試計畫 (`docs/03_test_plan.md`, `v0.6.0`)
 
 ## 1. 確定性閘門門檻（`gates.yml` 維持不變）
 - **全域行覆蓋率**：`>= 80%`（由 `tools/run_stage3b.py` R1 透過 Python 3.12 `sys.monitoring` 收集寫入 `.scratch/coverage.json`）。
-- **核心模組覆蓋率**：`>= 90%`（`src/social/`, `src/scheduler/`, `src/browser/guards.py`）。
-- **邊界條件對應率**：`EC-01` ~ `EC-14` `100%`（所有 `EC-01` ~ `EC-14` 標記皆完整對應於 `tests/test_native_daemon_cli.py`）。
+- **核心模組覆蓋率**：`>= 90%`（`src/social/` 含 `exif_reader.py` 與 `inbox_discovery.py`、`src/scheduler/`、`src/browser/guards.py`）。
+- **邊界條件對應率**：`EC-01` ~ `EC-19` `100%`（19/19 全部明確標註於 `tests/test_v06_exif_inbox_autotag.py`）。
 - **R3 雙跑防抖與乾淨審查**：`pytest` 連續雙跑 0 Flaky，並透過 `prepare-review --stage 3B` 由乾淨 `W4_REVIEWER_TESTER` 產出 `.scratch/review/review_result.json`（0 Critical / 0 Important）。
-- **階段 4 資安檢查**：0 Secrets / SAST / SCA 弱點，且 `~/.local-agent-up/runtime/schedule_queue.json` 與 `~/.gemini/config/mcp_config.json` 權限嚴格為 `0600`。
+- **階段 4 資安檢查**：0 Secrets / SAST / SCA 弱點，且 `schedule_queue.json` 維持 `0600` 權限與 `fcntl.flock` 互斥。
 
-## 2. `v0.5.0` 離線確定性測試策略
-為確保測試套件在不碰觸使用者真實 `~/.local-agent-up`、不啟動實體 Chrome、無 GPU 與無外網環境下 100% 可重現且 0 Flaky：
-1. **Docker 移除與歷史保護檢核 (`AC-01`)**：驗證 `Dockerfile`、`docker/Dockerfile.chrome`、`.dockerignore`、`compose.yml`、`compose.gpu.yml`、`.env.example` 已全數移除；驗證不可變標籤 `cp/CP-5-20261217_031133` 完好保留，且 `.gitignore` 保護規則完整。
-2. **原生 PID 守護進程控制面測試 (`AC-02` ~ `AC-05`, `EC-01` ~ `EC-05`, `EC-09`, `EC-11`, `EC-13`, `NFR-02`)**：以 `tmp_path` 隔離 `HOME` 與 `LOCAL_AGENT_HOME`，使用本機 ephemeral port (`127.0.0.1:0`) 與可回應 `SIGTERM` 的模擬 HTTP 服務腳本，驗證預設 `agy-daemon up` 僅啟動 `llama` + `bridge`（0 Chrome、0 scheduler）、`runtime/{logs,screenshots}` 與 `schedule_queue.json` (`0600`) 自動初始化與工作目錄零污染、啟動逾時報錯含日誌路徑、非法參數/子指令回非零碼與 Usage、`status`/`restart`/`logs`/`mcp`（零 stdout 雜訊）、stale PID 自動清理、`up`/`down`/`start_chrome.sh` 100% 冪等，以及 `down chrome` 嚴格比對 `--user-data-dir=<CHROME_PROFILE_DIR>` 確保 0 誤殺個人 Chrome。
-3. **`agy-local` 唯讀 Fail-Fast 測試 (`AC-06`, `EC-07`, `NFR-01`)**：以本機 `ThreadingHTTPServer` 綁定 `127.0.0.1:0` 與未監聽 loopback 埠模擬 `unreachable`、HTTP `503`、`llama_server="loading"`、`ok`，驗證 `<= 0.5s` Fail-Fast（0 Chrome 彈窗），以及 `--with-llm`、`--with-social`、`--sdk` 與完整參數透傳。
-4. **組態、CDP 指引、`/health`、`flock` 並發、沙盒安裝與 9 工具契約 (`AC-07` ~ `AC-10`, `EC-06`, `EC-08`, `EC-10`, `EC-12`, `EC-14`)**：驗證 `load_config()` 環境變數覆寫與 `GuardError`、`ChromeCDPController` 不可達錯誤引導 `agy-daemon up social` 與本機可見 Chrome（不含 `127.0.0.1:6080` / `noVNC`）、`scripts/install_global.sh` 沙盒安裝 (`SKIP_VENV_INSTALL=1`) 與重跑不覆寫既有 `chrome-profile`/`schedule_queue.json`/`config.yaml`、`ScheduleStore` 多執行緒 `fcntl.flock` 互斥寫入 (`0600`)、9 MCP 工具 (`<= 320` 字描述) 與 `confirm_token` 門鎖，以及 `SKILL.md` / `README.md` / `docs/06_deployment_guide.md` 零 `noVNC` 殘留。
+## 2. `v0.6.0` 離線確定性測試策略
+為確保測試套件 100% 離線、不啟動實體 Chrome、不存取外網且 0 Flaky：
+1. **輪播張數與目錄安全防護 (`AC-01`, `EC-02`, `EC-03`, `EC-06`)**：以 `tmp_path` 建立 `media_inbox/<subdir>/<grandchild>` 與外部檔案 symlink，驗證 `MediaGuard` 允許 `1..10` 張合規子／孫目錄路徑，並於 `0` 張、`11` 張、`..` 路徑穿越、空路徑與外部 symlink 時拋出 `GuardError`；驗證 `load_config()` 攔截非法 `SocialConfig` 邊界值。
+2. **EXIF 讀取引擎、GPS 脫敏與場次反查 (`AC-02`, `EC-09`, `EC-19`, `NFR-02`)**：以 Pillow 合成含 `DateTimeOriginal`、`DateTimeDigitized`、`DateTime`、`Orientation=6`（寬高交換）、相機／鏡頭／快門／ISO 標籤與 `GPSInfo` 經緯度之 JPEG，驗證 `inspect_image_exif()` 與離線 `social_inspect_media`（0 次 Chrome 連線、`<= 1.0s`）必設 `gps_stripped=True` 且輸出不含任何 GPS 鍵值或座標；涵蓋缺 EXIF、損毀檔案（`exif_status="corrupted"`）、`include_camera_exif=False` 與 `events_calendar.yaml` 反查（`matched`/`no_event_on_date`/`unavailable`）。
+3. **子／孫目錄多批次佇列與 Coser 查詢詞萃取 (`AC-03`, `EC-02`, `EC-06`, `EC-10`, `EC-15`, `EC-17`)**：驗證 `extract_coser_query()`（含剝離日期場次後為空回 `empty_query`）、`match_known_handles()`（精確／部分／別名／缺檔／損毀）與 `discover_inbox_batches()`（單子目錄、子目錄含散落圖＋2 個孫目錄＋1 個空孫目錄 `empty_batch_skipped`、曾孫目錄 `max_depth_exceeded_warnings`、直橫混圖 `carousel_aspect_warning`、`>10` 張 `exceeds_carousel_limit`、外部 symlink 與 `..` 拋 `GuardError`）。
+4. **範本預設照片標記與預檢 (`AC-05`, `AC-06`, `EC-01`, `EC-05`, `EC-08`, `EC-09`, `EC-10`, `EC-11`)**：驗證 `ig_cosplay_event_v1` 預設 `photo_tag_handle` 對齊 `coser_handle`、顯式 `""`/`None` 停用、非法 handle 拋 `GuardError`、`check_carousel_aspect_ratios()` 直橫混圖告警與損毀容錯、`run_pre_stage_verification()` 去重 `photo_tag_handles` 與逾時回報 `timeout_unverified`。
+5. **EN / ZH-TW / JA 照片自動標記與 IG 帳號搜尋 (`AC-04`, `AC-05`, `EC-01`, `EC-04`..`EC-08`, `EC-11`, `EC-13`, `EC-15`, `EC-16`, `NFR-04`)**：以確定性 Mock Playwright `Page`/`Locator` 覆蓋 EN/ZH-TW/JA 三語系 `_apply_photo_tags()`（中心點擊、精確匹配 `tagged`、`scope="all"` 輪播換頁、無匹配／逾時按 `Escape` 回 `manual_required`、帳號禁止標記降級 `manual_required`）與 `search_accounts()`（三語系候選、`limit` 夾制 `1..10`、`empty_query`、`login_required` 暫停、`timeout`、`no_results`）。
+6. **排程欄位保留、多批次隔離與 10 工具 MCP 契約 (`AC-07`, `AC-08`, `AC-09`, `EC-12`, `EC-14`, `EC-18`, `NFR-01`, `NFR-05`)**：驗證 `ScheduleJob` 向下相容序列化與 `ScheduleStore` (`0600`)／`ScheduleWorker` 透傳 `photo_tag_handles`/`photo_tag_scope`/`batch_id` 與單批失敗不污染次批；驗證 MCP 精確 `10 <= 10` 工具（含 `social_inspect_media`、單描述 `<= 320` 字）、`social_read` 合併 `known_handles` + `ig_search`、`social_stage_post` 兩階段 `confirm_token` 門鎖與四份文件同步。
 
-## 3. `v0.5.0` 完整需求與邊界條件追溯矩陣
+## 3. `v0.6.0` 完整需求與邊界條件追溯矩陣 (`AC-01`..`AC-09`, `EC-01`..`EC-19`, `NFR-01`..`NFR-05`)
 
-| 需求 / 邊界 ID | 測試函式 (`tests/test_native_daemon_cli.py`) | 驗證重點 |
+| 需求 / 邊界 / NFR ID | 測試函式 (`tests/test_v06_exif_inbox_autotag.py`) | 驗證重點 |
 | :--- | :--- | :--- |
-| `AC-01` | `test_t_r1_ac01_docker_files_removed_git_tag_and_gitignore` | 移除 6 項 Docker 檔案、保留 `cp/CP-5-20261217_031133` 標籤、`.gitignore` 保護完整 |
-| `AC-02`, `EC-01`, `EC-02`, `EC-04` | `test_t_r1_ac02_ec01_ec02_ec04_daemon_up_default_llm_and_runtime_isolation` | 無參數 `agy-daemon up` 僅啟動 `llama`+`bridge`（0 Chrome、0 scheduler）；初始化 `runtime/{logs,screenshots}` 與 `schedule_queue.json` (`0600`)；CWD 零污染 |
-| `EC-03` | `test_t_r2_ec03_daemon_start_timeout_reports_error_and_log_path` | `BRIDGE_START_TIMEOUT=1` / `LLAMA_START_TIMEOUT=1` 逾時回傳非零碼與明確日誌路徑 |
-| `AC-04`, `EC-05` | `test_t_r1_ac04_ec05_daemon_commands_invalid_args_and_mcp_stdio` | 非法子指令/目標回非零碼與 Usage；`status`、`restart`、`logs`、`mcp`（零 stdout 雜訊） |
-| `AC-03`, `AC-05`, `EC-09`, `EC-11` | `test_t_r1_ac03_ac05_ec09_ec11_stale_pid_idempotency_and_start_chrome` | stale PID 自動清理；重複 `agy-daemon up`/`down` 與 `scripts/start_chrome.sh` 100% 冪等防重複彈窗 |
-| `AC-03`, `EC-13`, `NFR-02` | `test_t_r2_ec13_nfr02_personal_chrome_isolation` | `down chrome` 拒絕終止不含 `chrome-profile` 之模擬個人 Chrome（100% 存活），正確終止專用 Chrome |
-| `AC-06`, `EC-07`, `NFR-01` | `test_t_r1_ac06_ec07_nfr01_agy_local_fail_fast_and_modes` | `agy-local` `<= 0.5s` 唯讀 Fail-Fast（`unreachable`/`503`/`loading`）、0 Chrome 彈窗、`--with-llm`/`--with-social`/`--sdk`/參數透傳 |
-| `AC-07`, `EC-08` | `test_t_r1_ac07_ec08_cdp_unreachable_guidance_and_bridge_health` | `ChromeCDPController` 不可達引導 `agy-daemon up social` 與可見本機 Chrome（無 `6080`/noVNC、不自動彈窗）；bridge `/health` 狀態映射 |
-| `AC-08`, `EC-06` | `test_t_r1_ac08_ec06_config_env_overrides_and_guard_validation` | `load_config()` 原生 `127.0.0.1` 預設、環境變數覆寫與非法協定/帳密/埠號 `GuardError` |
-| `AC-09`, `EC-10` | `test_t_r1_ac09_ec10_install_global_sandbox_and_non_destructive_rerun` | 沙盒 `install_global.sh` 建立 symlink、`bin/start_*.sh`、`mcp_config.json` (`0600` 合併並直連 venv)、同步 2026 場次表與 `SKILL.md`；重跑 100% 保留 `chrome-profile`/`schedule_queue.json`/`config.yaml` |
-| `EC-12` | `test_t_r2_ec12_schedule_store_concurrent_flock_and_0600_mode` | `ScheduleStore` 多執行緒並發寫入維持 `fcntl.flock` 完整性與 `0600` 權限 |
-| `AC-10`, `EC-14` | `test_t_r1_ac10_ec14_mcp_9_tool_budget_confirm_token_and_docs_no_novnc` | 9 MCP 工具（單描述 `<= 320` 字）、`confirm_token` 兩階段門鎖、`SKILL.md`/`README.md`/`06_deployment_guide.md` 零 `6080`/noVNC |
-| `NFR-03`, `NFR-04`, `NFR-05` | Stage 3B (`tools/run_stage3b.py`) + Stage 4 實機檢核 | 本機 Metal `llama-server`/`bridge` 連續 3 次 `200 OK`、3 次 MCP 交握、覆蓋率 `>= 80%/90%`、資安 0 弱點與 `0600` 權限 |
+| `AC-01`, `EC-02`, `EC-03`, `EC-06` | `test_ac01_ec02_ec03_ec06_media_guard_carousel_nested_paths_and_config_bounds` | `MediaGuard` 1..10 張輪播與子／孫目錄路徑通過；0 張、11 張、`..`、外部 symlink 及非法 `SocialConfig` 拋 `GuardError` |
+| `AC-02`, `EC-09`, `EC-19` | `test_ac02_ec09_ec19_exif_reader_gps_stripped_orientation_camera_and_calendar` | EXIF 日期優先序、`Orientation=6` 寬高交換、相機參數、`GPSInfo` 強制脫敏（0 座標外洩）、缺檔／損毀容錯與場次反查 |
+| `AC-03`, `EC-02`, `EC-06`, `EC-10`, `EC-15`, `EC-17` | `test_ac03_ec02_ec06_ec10_ec15_ec17_inbox_discovery_batches_and_known_handles` | 查詢詞萃取（含 `empty_query`）、`known_handles` 比對、子／孫目錄字典序批次、`empty_batch_skipped`、`max_depth_exceeded_warnings`、直橫混圖告警與逃逸阻擋 |
+| `AC-05`, `AC-06`, `EC-01`, `EC-05`, `EC-08`, `EC-09`, `EC-10`, `EC-11` | `test_ac05_ac06_ec01_ec05_ec08_ec09_ec10_ec11_template_photo_tag_and_verifier` | 範本預設 `photo_tag_handle` 對齊 `coser_handle`、顯式停用、非法 handle 擋下、輪播直橫告警、`photo_tag_handles` 去重與逾時 `timeout_unverified` |
+| `AC-05`, `EC-01`, `EC-04`, `EC-05`, `EC-06`, `EC-07`, `EC-11`, `EC-13`, `NFR-04` | `test_ac05_ec04_ec05_ec06_ec07_ec11_ec13_nfr04_ig_photo_tagging_trilingual` | EN/ZH-TW/JA 照片自動標記精確匹配、`scope="all"` 輪播換頁、去重與 >20 上限、無匹配／逾時／禁標按 `Escape` 降級 `manual_required` |
+| `AC-04`, `EC-04`, `EC-08`, `EC-15`, `EC-16`, `NFR-04` | `test_ac04_ec04_ec08_ec15_ec16_nfr04_ig_search_accounts_trilingual` | EN/ZH-TW/JA IG 搜尋候選帳號、`limit` 夾制 `1..10`、`empty_query`、`login_required` 暫停、`timeout` 與 `no_results` |
+| `AC-07`, `EC-12`, `EC-18` | `test_ac07_ec12_ec18_scheduler_photo_tags_roundtrip_and_batch_isolation` | `ScheduleJob` 向下相容 roundtrip、`0600` 佇列寫入、`ScheduleWorker` 透傳照片標記與單批失敗不污染次批 |
+| `AC-02`, `AC-04`, `AC-05`, `AC-08`, `AC-09`, `EC-01`, `EC-06`, `EC-14`, `EC-15`, `EC-16`, `EC-19`, `NFR-01`, `NFR-02` | `test_ac02_ac04_ac05_ac08_ac09_ec14_ec19_nfr01_nfr02_mcp_10_tools_and_workflows` | MCP 10 工具 (`<=10`, 單描述 `<=320` 字)、離線 `social_inspect_media` (0 Chrome, `<=1.0s`)、`social_read` 合併搜尋、`social_stage_post` 預設／停用照片標記與 `confirm_token`、文件同步 |
+| `NFR-03`, `NFR-05` | Stage 3B (`tools/run_stage3b.py`) + Stage 4 資安掃描 | 全域 `>= 80%`、核心模組 `>= 90%`、19/19 EC 100%、R3 雙跑 0 Flaky、0 資安弱點與 100% 既有回歸通過 |
 
-## 4. 全專案測試套件分佈 (`v0.5.0` + `v0.3.0` + `v0.2.0`)
+## 4. 全專案測試套件分佈 (`v0.6.0` + `v0.5.0` + `v0.3.0` + `v0.2.0`)
 
 | 測試檔案 | 目標模組 / 標的 | 狀態 |
 | :--- | :--- | :--- |
-| `tests/test_native_daemon_cli.py` | `scripts/agy-daemon`, `scripts/agy-local`, `scripts/start_chrome.sh`, `scripts/install_global.sh`, `src/config.py`, `src/browser/cdp_controller.py`, `src/gemini_bridge.py`, `src/scheduler/store.py`, `src/mcp_social_server.py`, 文件與 Git 標籤 | `v0.5.0` 新增（`AC-01`~`AC-10`, `EC-01`~`EC-14`, `NFR-01`~`NFR-05`） |
+| `tests/test_v06_exif_inbox_autotag.py` | `src/social/exif_reader.py`, `src/social/inbox_discovery.py`, `src/social/template_engine.py`, `src/social/verifier.py`, `src/browser/guards.py`, `src/config.py`, `src/platforms/instagram.py`, `src/scheduler/`, `src/mcp_social_server.py`, 文件 | `v0.6.0` 新增（`AC-01`~`AC-09`, `EC-01`~`EC-19`, `NFR-01`~`NFR-05`） |
+| `tests/test_native_daemon_cli.py` | 原生 `agy-daemon`, `agy-local`, `start_chrome.sh`, `install_global.sh`, 10 工具契約 | `v0.5.0` 既有回歸（已更新為 10 工具） |
+| `tests/test_mcp_v03_template_verify.py` | `src/mcp_social_server.py`, `src/config.py`, `src/scheduler/` | `v0.3.0` 既有回歸（已更新為 10 工具） |
+| `tests/test_mcp_schedule_tools.py` | `src/mcp_social_server.py` | `v0.2.0` 既有回歸（已更新為 10 工具） |
 | `tests/test_template_engine.py` | `src/social/template_engine.py`, `src/social/__init__.py` | `v0.3.0` 既有回歸 |
 | `tests/test_event_and_account_verifier.py` | `src/social/verifier.py`, `config/events_calendar.yaml` | `v0.3.0` 既有回歸 |
 | `tests/test_ig_japanese_and_collab.py` | `src/platforms/instagram.py`, `src/platforms/base.py` | `v0.3.0` 既有回歸 |
-| `tests/test_mcp_v03_template_verify.py` | `src/mcp_social_server.py`, `src/config.py`, `src/scheduler/` | `v0.3.0` 既有回歸 |
 | `tests/test_caption_builder.py` | `src/social/caption_builder.py` | `v0.2.0` 既有回歸 |
 | `tests/test_scheduler_store.py` | `src/scheduler/models.py`, `src/scheduler/store.py` | `v0.2.0` 既有回歸 |
 | `tests/test_scheduler_worker.py` | `src/scheduler/worker.py` | `v0.2.0` 既有回歸 |
 | `tests/test_ig_mentions_and_schedule.py` | `src/platforms/instagram.py` | `v0.2.0` 既有回歸 |
-| `tests/test_mcp_schedule_tools.py` | `src/mcp_social_server.py` | `v0.2.0` 既有回歸 |
-| `tests/test_guards_and_bridge.py` | `src/browser/guards.py`, `src/gemini_bridge.py`, `src/mcp_social_server.py` | 既有 7 項全過（含 9 工具契約） |
+| `tests/test_guards_and_bridge.py` | `src/browser/guards.py`, `src/gemini_bridge.py`, `src/mcp_social_server.py` | 既有回歸 |
