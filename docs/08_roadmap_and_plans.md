@@ -8,20 +8,20 @@
 
 | 版本 | 規劃主題 | 狀態 | 備註 / 恢復點 |
 | :--- | :--- | :--- | :--- |
-| **`v0.5.0`** | **回歸本機原生 Metal 與 `agy-daemon` PID 脫鉤控制面** | **`PLANNED`（下一目標）** | 經 `/grill-me` 定案：移除 Docker 預設路徑改回 Apple M3 Metal + 原生 Chrome，保留 `agy-daemon` 脫鉤控制面與 2026 場次表 |
+| **`v0.5.0`** | **回歸本機原生 Metal 與 `agy-daemon` PID 脫鉤控制面** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（移除根目錄 Docker 檔案、釋放 ~10.4GB、驗證 3x Metal Healthcheck 與 3x 本機 venv 9 工具 MCP 交握） |
 | **`v0.4.0`** | 全容器化與 `agy-daemon` 控制面整合 | `COMPLETED (Archived in Git)` | 已於 `auto/dev` 通過 Stage 1~5（`cp/CP-5-20261217_031133`）；因 macOS Docker VM 缺乏 Metal 加速而於 `v0.5.0` 轉回本機原生 |
 | **`v0.3.1`** | `agy-local` 與背景守護程式脫鉤 Hotfix | `INTEGRATED -> v0.5.0` | 原生 Shell PID 脫鉤設計正式於 `v0.5.0` 完整落地 |
 | **`v0.3.0`** | IG 文案範本引擎、場次/EXIF/`@帳號`防錯校驗暨日文介面 | `COMPLETED` | 已通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（`cp/CP-5-20261216_105505`） |
 | **`v0.2.0`** | IG 排程發文、Hashtag 正規化與內文 `@` 標註 | `COMPLETED` | 已通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（`cp/CP-5-20261216_012442`） |
 
 ```text
-  [v0.2.0] ──► [v0.3.0] ──► [v0.4.0 (Docker, Archived)] ──► [v0.5.0 PLANNED (Native Metal + agy-daemon)]
+  [v0.2.0] ──► [v0.3.0] ──► [v0.4.0 (Docker, Archived)] ──► [v0.5.0 COMPLETED (Native Metal + agy-daemon)]
    排程/9工具   範本/EXIF     容器化基線 (cp/CP-5保留)         回歸本機 Metal + PID 控制面 + 零彈窗
 ```
 
 ---
 
-## `[v0.5.0]` 回歸本機原生 Metal 與 `agy-daemon` PID 脫鉤控制面規劃（Planned — Next Target）
+## `[v0.5.0]` 回歸本機原生 Metal 與 `agy-daemon` PID 脫鉤控制面規劃（Completed @ `CP-5`）
 
 本節為 `local-agent-up` **`v0.5.0`** 規劃基準：針對 Apple Silicon（M3 24GB）上 Docker Linux VM 無法透傳 Metal GPU（導致 `llama.cpp` 僅能跑 CPU 推論、noVNC 軟體渲染延遲、且額外佔用 8GB 重複模型空間）之痛點，於 `auto/dev` 正向演進回**全本機原生執行架構**，同時完整保留 `agy-daemon` 生命週期脫鉤、不彈窗 `agy-local`、2026 台灣場次日曆表（FF/PF/CCF/CWT）與所有 `v0.2.0`/`v0.3.0` 安全護欄。
 

@@ -1,5 +1,25 @@
 # 變更紀錄 (`docs/07_changelog.md`)
 
+## `[v0.5.0]` — 2026-12-17
+
+### 變更摘要 (Native Metal Regression & PID Control Plane)
+- **移除根目錄 Docker 容器檔案 (`T-501`)**：移除 `Dockerfile`、`docker/Dockerfile.chrome`、`.dockerignore`、`compose.yml`、`compose.gpu.yml`、`.env.example`，完整保留不可變 Git 歷史與 `cp/CP-5-20261217_031133` 標籤，統一回歸 Apple Silicon（M3 24GB）本機原生 Metal 執行與 `~/.local-agent-up/` 家目錄。
+- **本機原生 PID 控制面與脫鉤 CLI (`T-503`)**：
+  - `scripts/agy-daemon` 改為純本機 PID 守護進程管理器（`~/.local-agent-up/runtime/{llama,bridge,chrome,scheduler}.pid`），支援 `up`（無參數預設 `llm` = Metal `llama-server` + `bridge`，**0 Chrome 彈窗**）、`down`（無參數預設 `all`，`SIGTERM` ➔ 逾時 `SIGKILL`，關閉 `chrome` 時嚴格比對 `--user-data-dir` 含專用 `chrome-profile` 絕不誤殺個人 Chrome）、`restart`、`status`、`logs` 與零雜訊向下相容 `mcp` 入口；自動清理 stale PID、初始化 `0600` `schedule_queue.json` 並確保重複 `up`/`down` 冪等。
+  - `scripts/agy-local` 維持 `<= 0.5s` 唯讀 Fail-Fast 健康檢查（準確區分 `ok` / `loading` (`503`) / `unreachable`，0 非預期彈窗），支援 `--with-llm` / `--with-social` / `--sdk` 與參數透傳 `agy`。
+  - `scripts/start_chrome.sh` 回歸原生 macOS 專用 Chrome CDP (`127.0.0.1:9222`) 啟動器，加入 `chrome.pid` 與 CDP 防重複彈窗鎖控。
+- **本機 CDP 引導、組態校驗與 2026 場次表 (`T-502`)**：`src/browser/cdp_controller.py` 斷線提示改為引導執行 `agy-daemon up social` 與可見本機 Chrome 視窗（移除 `127.0.0.1:6080` / noVNC 引用）；保留環境變數覆寫、`GuardError` 校驗與完整 2026 台灣場次表 `config/events_calendar.yaml`（FF/PF/CCF/CWT 共 21 場次）。
+- **本機 venv 全域安裝與文件同步 (`T-504`, `T-505`)**：`scripts/install_global.sh` 回歸安裝 `~/.local-agent-up/venv`（non-editable Python 3.12）、`bin/start_*.sh`、`~/.local/bin/{agy-daemon,agy-local,llama-local}` symlink、2026 `events_calendar.yaml` 與 `mcp_config.json`（`0600`）直連 `~/.local-agent-up/venv/bin/python -m src.mcp_social_server`（無損保留既有 `chrome-profile`、`schedule_queue.json` 與 `config.yaml`）；同步 `.agents/skills/social-browser/SKILL.md`、`README.md` 與 `docs/06_deployment_guide.md`。
+
+### 驗證與品質指標 (Verification)
+- **Stage 2 Gate 2 自動對齊審查 (`T-507`)**：乾淨上下文 `W4` 核驗 `AC-01`~`AC-10`、`EC-01`~`EC-14`、`NFR-01`~`NFR-05` 與 `T-501`~`T-505` 全數 `PASS`（`0 Critical / 0 Important / 0 Minor`）。
+- **Stage 3A / 3B R1–R3 (`T-506`, Exit 0)**：以 `tests/test_native_daemon_cli.py`（12 項離線確定性測試，含個人 Chrome 防誤殺、stale PID、冪等、`agy-local` Fail-Fast 與沙盒安裝）取代 `tests/test_daemon_and_container.py`；`run_stage3b.py --round all` 一次通過（`R1: PASS / R2: PASS (EC 14/14 100%) / R3: PASS 0 Flaky`，`0 Open Defects`、`0 Repair Loops`）。
+- **Stage 4 資安掃描 (Exit 0)**：`0` Secrets、`0` Critical/High/Medium 弱點、`0` 豁免。
+- **Stage 5 磁碟清理與本機 Metal 實測**：
+  - 清理重複 `./data/`（8.2 GB）與本專案 Docker 映像（`local-agent-up:latest` 579 MB、`local-agent-up-chrome:latest` 1.6 GB），共釋放約 **10.4 GB** 磁碟空間。
+  - 執行 `./scripts/install_global.sh` 完成 `~/.local-agent-up/` 全域安裝（`mcp_config.json` 與 `schedule_queue.json` 權限皆為 `0600`）。
+  - `agy-daemon up` 預設僅啟動本機 Metal `llama-server`（`:8080`, PID 44001）+ `gemini_bridge`（`:8090`, PID 44152）且 **0 Chrome 彈窗**；連續 **3 次** `8080/health` 與 `8090/health` 回傳 `HTTP 200 OK`；連續 **3 次**本機 venv 9 工具 MCP stdio 交握通過（最長描述 `193 <= 320` 字）；最後 `agy-daemon down` 100% 釋放受管 PID 與埠。
+
 ## `[v0.4.0]` — 2026-12-17
 
 ### 新增功能 (Features)
