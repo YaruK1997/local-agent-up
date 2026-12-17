@@ -1,11 +1,11 @@
 # Local Agent Up Configuration
 # Designed for Apple M3 (24GB Unified Memory) + llama.cpp + Gemma 4 E4B + agy cli
 #
-# Container / runtime environment variable overrides (handled in src/config.py):
+# Runtime environment variable overrides (handled in src/config.py):
 #   - LOCAL_AGENT_DATA_DIR: overrides media_inbox_dir, screenshots_dir, queue_file, pid_file, and profile_dir
 #   - LLAMA_HOST, LLAMA_PORT, LLAMA_BASE_URL, LLAMA_MODEL_ALIAS: overrides llama endpoint & model alias
-#   - BRIDGE_HOST, BRIDGE_PORT: overrides Gemini bridge bind host/port (e.g. BRIDGE_HOST=0.0.0.0)
-#   - CHROME_CDP_HOST, CHROME_CDP_PORT: overrides Chrome CDP target host/port (e.g. CHROME_CDP_HOST=chrome)
+#   - BRIDGE_HOST, BRIDGE_PORT: overrides Gemini bridge bind host/port
+#   - CHROME_CDP_HOST, CHROME_CDP_PORT: overrides Chrome CDP target host/port
 
 llama:
   host: "127.0.0.1"  # Env override: LLAMA_HOST / LLAMA_BASE_URL
@@ -22,7 +22,7 @@ llama:
   enable_vision: true
 
 bridge:
-  host: "127.0.0.1"  # Env override: BRIDGE_HOST (use 0.0.0.0 inside containers)
+  host: "127.0.0.1"  # Env override: BRIDGE_HOST
   port: 8090         # Env override: BRIDGE_PORT
   # Compact verbose cloud system prompts & trim excess tools for 4B model reliability
   slim_system_prompt: true
@@ -45,7 +45,7 @@ bridge:
 browser:
   # Default: isolated persistent Chrome profile so personal Chrome tabs stay untouched
   mode: "dedicated_profile"   # "dedicated_profile" | "auto_connect"
-  cdp_host: "127.0.0.1"       # Env override: CHROME_CDP_HOST (e.g. "chrome" in Docker)
+  cdp_host: "127.0.0.1"       # Env override: CHROME_CDP_HOST
   cdp_port: 9222              # Env override: CHROME_CDP_PORT
   profile_dir: "~/.local-agent-up/chrome-profile"
   chrome_executable: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
