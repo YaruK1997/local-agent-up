@@ -1,7 +1,7 @@
 {
   "stage_id": "STAGE_1",
-  "compiled_at": "2026-12-16T21:23:51+00:00",
-  "dev_head_tree": "git-tree:7c37eeb8bc49569e275436929e7778457c469240",
+  "compiled_at": "2026-12-17T09:09:50+00:00",
+  "dev_head_tree": "git-tree:e1b5c7ac84d4e241074189023ab15432f7e65961",
   "completed_tasks": [
     {
       "task_id": "T-201",
@@ -59,6 +59,16 @@
       "modified_files": [
         "docs/02_auto_review.md",
         ".scratch/review/stage2_gate_result.json"
+      ]
+    },
+    {
+      "task_id": "T-402",
+      "summary": "Implemented Docker Compose topology and overrides on branch wt/T-402 (commit 64a8930). Added compose.yml with x-logging (json-file 10m/3), bridge network local-agent-net, and 5 services across profiles llm/social/mcp/all (llama, bridge, chrome, scheduler, mcp): host ports bound strictly to 127.0.0.1, CDP 9222 and llama 8080 exposed internally only, chrome shm_size 2gb with optional VNC_PASSWORD, :ro templates/config mounts, and healthchecks. Added compose.gpu.yml overriding llama with server-cuda, -ngl 99, and NVIDIA GPU reservations. Added .env.example template and appended data/ to .gitignore.",
+      "modified_files": [
+        "compose.yml",
+        "compose.gpu.yml",
+        ".env.example",
+        ".gitignore"
       ]
     }
   ]

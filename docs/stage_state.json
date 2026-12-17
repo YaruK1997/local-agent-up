@@ -3,7 +3,7 @@
   "execution_mode": "FULL_AUTO",
   "goal_command_active": true,
   "current_stage": "STAGE_3A",
-  "updated_at": "2026-12-17T09:08:53+00:00",
+  "updated_at": "2026-12-17T09:19:58+00:00",
   "human_gates": {
     "stage1_spec_dag_approved": false,
     "stage2_impl_review_approved": false
@@ -15,7 +15,12 @@
     "T-404": "COMPLETED",
     "T-405": "COMPLETED",
     "T-406": "COMPLETED",
-    "T-407": "COMPLETED"
+    "T-407": "COMPLETED",
+    "T-501": "COMPLETED",
+    "T-502": "COMPLETED",
+    "T-503": "COMPLETED",
+    "T-504": "COMPLETED",
+    "T-505": "COMPLETED"
   },
   "task_attempts": {
     "T-401": 1,
@@ -23,15 +28,20 @@
     "T-403": 1,
     "T-404": 1,
     "T-405": 1,
-    "T-406": 1
+    "T-406": 1,
+    "T-501": 1,
+    "T-502": 1,
+    "T-503": 1,
+    "T-504": 1,
+    "T-505": 1
   },
   "full_auto_usage": {
     "budget_scope": "router_dispatch_payload_estimate_only",
-    "estimated_dispatch_input_tokens": 95815,
-    "cumulative_input_tokens": 95815,
-    "worker_dispatches": 20,
-    "task_dispatches": 6,
-    "review_dispatches": 14,
+    "estimated_dispatch_input_tokens": 128119,
+    "cumulative_input_tokens": 128119,
+    "worker_dispatches": 28,
+    "task_dispatches": 11,
+    "review_dispatches": 17,
     "merge_fixer_dispatches": 0
   },
   "stage3b_counters": {

@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "updated_at": "2026-12-17T09:05:26+00:00",
+  "updated_at": "2026-12-17T09:19:34+00:00",
   "files": {
     "src/__init__.py": {
       "sha256": "sha256:e00ff234c235bc51437125151617a551cd0e57cbf2ff842591d542795494b68e",
@@ -56,7 +56,7 @@
       "symbols": []
     },
     "src/browser/cdp_controller.py": {
-      "sha256": "sha256:d6681607f04d43043d6d17b92d96065e52495986727b55ee97f6a3888c8605e6",
+      "sha256": "sha256:e26f6c350d26b19680e6659c647717caad33ded96bdcaf09b4dffb10e04c3042",
       "symbols": [
         {
           "kind": "class",
@@ -76,7 +76,7 @@
           ],
           "lines": [
             104,
-            327
+            328
           ],
           "doc_head": "Manages a Playwright CDP connection to an existing persistent Google Chrome instance."
         }
