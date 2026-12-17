@@ -15,13 +15,13 @@
 - `compose.gpu.yml` 覆寫 `llama` 為 `server-cuda` + `-ngl 99` + NVIDIA GPU reservation；`.env.example` 提供 `VNC_PASSWORD`、`LLAMA_HF_REPO`、`# LLAMA_BASE_URL=http://host.docker.internal:8080/v1`（Mac Metal 覆寫）；`.gitignore` 新增 `data/` 與維持 `.env` 忽略。
 
 ### FR-03: 統一控制面 `agy-daemon` 與脫鉤 `agy-local` (`scripts/agy-daemon`, `scripts/agy-local`, `scripts/start_chrome.sh`)
-- `scripts/agy-daemon` 封裝 `docker compose`：支援 `up [target]`（無參數預設 `llm`）、`down [target]`（無參數預設 `all`）、`restart [target]`、`status`（列印容器健康與 `./data/runtime/schedule_queue.json` 權限）、`logs <service>`、`mcp`（靜默 stdout，已啟動 `bridge` 用 `exec -T` 否則 `--profile mcp run --rm -T --no-deps mcp`）；啟動前自動初始化 `./data/*` 與 `0600` 佇列，啟動 `social`/`all`/`chrome` 必檢非空 `VNC_PASSWORD`，未知子指令/目標回非零碼與 Usage。
-- `scripts/agy-local` 完全脫鉤為唯讀 Fail-Fast CLI（預檢 `<= 0.5s`、0 非預期瀏覽器彈窗）：探測 `127.0.0.1:8090/health`，偵測 `loading`/`503` 或未啟動時直接印出指引並退出（不自啟 Chrome）；支援 `--with-llm`、`--with-social`、`--sdk` 與其餘參數完整透傳 `agy`；`scripts/start_chrome.sh` 改委派 `agy-daemon up social`。
+- `scripts/agy-daemon` 封裝 `docker compose`：支援 `up [target]`（無參預設 `llm`）、`down [target]`（無參預設 `all`）、`restart`、`status`（健康與 `schedule_queue.json` 權限）、`logs`、`mcp`（靜默 stdout，優先 `exec -T` 否則 `run --rm -T --no-deps`）；自動建 `./data/*` 與 `0600` 佇列，啟動 `social`/`all`/`chrome` 必檢 `VNC_PASSWORD`，非法指令/目標回非零碼與 Usage。
+- `scripts/agy-local` 唯讀 Fail-Fast（`<= 0.5s`、0 彈窗）：測 `127.0.0.1:8090/health`，遇 `loading`/`503` 或未啟動印指引即退；支援 `--with-llm`、`--with-social`、`--sdk` 與參數透傳 `agy`；`start_chrome.sh` 委派 `agy-daemon up social`。
 
-### FR-04: 容器感知組態與橋接健康檢核 (`src/config.py`, `src/browser/cdp_controller.py`, `src/gemini_bridge.py`, `config/settings.yaml`)
-- `src/config.py`：支援環境變數 `LOCAL_AGENT_DATA_DIR`、`LLAMA_HOST`/`LLAMA_PORT`/`LLAMA_BASE_URL`、`LLAMA_MODEL_ALIAS`、`BRIDGE_HOST`/`BRIDGE_PORT`、`CHROME_CDP_HOST`/`CHROME_CDP_PORT` 覆寫；校驗主機名稱與 URL 格式，非法協定/含空白或帳密拋 `GuardError`；`LOCAL_AGENT_DATA_DIR` 解析 `./data/{media_inbox,runtime,chrome-profile}`。
-- `src/browser/cdp_controller.py`：`_resolve_cdp_url()` 於非 `localhost`/`127.0.0.1` 主機（如 `chrome`）解析 IPv4 避免 Chromium Host Header 403；CDP 斷線錯誤明確引導 `agy-daemon up social` 與 `http://127.0.0.1:6080` noVNC。
-- `src/gemini_bridge.py`：支援 `BRIDGE_HOST=0.0.0.0` 監聽，`/health` 查詢 `llama.health_url` 區分回傳 `"ok"` / `"loading"`（HTTP `503`）/ `"unreachable"`。
+### FR-04: 容器感知組態與橋接健康 (`src/config.py`, `src/browser/cdp_controller.py`, `src/gemini_bridge.py`, `config/settings.yaml`)
+- `src/config.py`：支援 `LOCAL_AGENT_DATA_DIR`、`LLAMA_HOST/PORT/BASE_URL`、`LLAMA_MODEL_ALIAS`、`BRIDGE_HOST/PORT`、`CHROME_CDP_HOST/PORT`；驗證主機/URL 合法性（非法協定/帳密/空白拋 `GuardError`）。
+- `src/browser/cdp_controller.py`：`_resolve_cdp_url()` 解析內網主機 IPv4 防 403；斷線提示 `agy-daemon up social` 與 `http://127.0.0.1:6080` noVNC。
+- `src/gemini_bridge.py`：支援 `BRIDGE_HOST=0.0.0.0`；`/health` 查詢 `llama.health_url` 回傳 `"ok"` / `"loading"` (`503`) / `"unreachable"`。
 
 ### FR-05: 全域安裝同步與文件更新 (`scripts/install_global.sh`, `.agents/skills/social-browser/SKILL.md`, `README.md`, `docs/06_deployment_guide.md`)
 - `scripts/install_global.sh` 輕量化：初始化 `./data/*`、於 `~/.local/bin/` 建立 `agy-daemon` 與 `agy-local` symlink、更新 `~/.gemini/config/mcp_config.json`（保留既有 server 並將 `social_browser` 指向 `agy-daemon mcp`）、同步 `SKILL.md`、`agy-local-settings.json`、`templates/*.yaml` 與 `events_calendar.yaml`。
