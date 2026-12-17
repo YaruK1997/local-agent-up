@@ -1,12 +1,12 @@
-# 部署與維運指南 (`docs/06_deployment_guide.md` — v0.5.0 本機原生 Apple Silicon Metal)
+# 部署與維運指南 (`docs/06_deployment_guide.md` — v0.6.0 本機原生 Apple Silicon Metal)
 
-本文件說明 `local-agent-up` **v0.5.0 本機原生 Apple Silicon Metal 架構**的服務拓樸、統一全域家目錄 `~/.local-agent-up/`、`./scripts/install_global.sh` 安裝與升級流程、`agy-daemon` PID 生命週期與個人 Chrome 隔離驗證、檔案權限鎖控，以及健康檢查與 MCP 交握驗收程序。
+本文件說明 `local-agent-up` **v0.6.0 本機原生 Apple Silicon Metal 架構**的服務拓樸、統一全域家目錄 `~/.local-agent-up/`、`./scripts/install_global.sh` 安裝與升級流程、`agy-daemon` PID 生命週期與個人 Chrome 隔離驗證、檔案權限鎖控，以及健康檢查與 MCP 交握驗收程序。
 
 ---
 
 ## 1. 架構與原生 PID 拓樸
 
-`v0.5.0` 移除了容器中介層，讓推論、Bridge、專用可見 Chrome 與排程 Worker 直接運行於 macOS Apple Silicon 原生環境，所有網路端點皆嚴格綁定 `127.0.0.1`，並由 `agy-daemon` 透過 PID 檔案與專屬 `--user-data-dir` 精準控管生命週期。
+`v0.5.0` 起移除了容器中介層，`v0.6.0` 延續讓推論、Bridge、專用可見 Chrome 與排程 Worker 直接運行於 macOS Apple Silicon 原生環境，所有網路端點皆嚴格綁定 `127.0.0.1`，並由 `agy-daemon` 透過 PID 檔案與專屬 `--user-data-dir` 精準控管生命週期。
 
 ```text
 +---------------------------------------------------------------------------------+
@@ -40,7 +40,7 @@
 | `llm`（預設） | `bridge` | `~/.local-agent-up/bin/start_bridge.sh` | `127.0.0.1:8090` | `~/.local-agent-up/venv/bin/python -m src.gemini_bridge`（Gemini-to-OpenAI Bridge） |
 | `social` | `chrome` | `~/.local-agent-up/bin/start_chrome.sh` | `127.0.0.1:9222` | 獨立可見 Google Chrome，強制 `--user-data-dir=~/.local-agent-up/chrome-profile` |
 | `social` | `scheduler` | `~/.local-agent-up/bin/start_scheduler.sh` | 無對外埠號 | `~/.local-agent-up/venv/bin/python -m src.scheduler.worker`，輪詢 `schedule_queue.json` 並連 `:9222` |
-| *隨叫隨起* | `mcp` | `~/.local-agent-up/venv/bin/python -m src.mcp_social_server` | `stdio` | 由 `agy` CLI 依 `~/.gemini/config/mcp_config.json` 直接啟動（9 工具，單描述 `<= 320` 字元） |
+| *隨叫隨起* | `mcp` | `~/.local-agent-up/venv/bin/python -m src.mcp_social_server` | `stdio` | 由 `agy` CLI 依 `~/.gemini/config/mcp_config.json` 直接啟動（10 工具，`<= 10` 預算，單描述 `<= 320` 字元） |
 
 ---
 
@@ -115,7 +115,7 @@ agy-daemon down [target]     # 優雅停止 PID (預設 all；SIGTERM 等待 DAE
 agy-daemon restart [target]  # 先 down 再 up (預設 llm)
 agy-daemon status            # 檢視 4 服務 RUNNING/STOPPED、PID、HTTP 狀態與 schedule_queue.json 權限
 agy-daemon logs [service]    # 查看日誌 (llama | bridge | chrome | scheduler | all；預設 bridge)
-agy-daemon mcp               # 直連執行 9 工具 stdio MCP server
+agy-daemon mcp               # 直連執行 10 工具 stdio MCP server
 ```
 
 ### 日誌、PID 與截圖路徑
@@ -155,8 +155,8 @@ pgrep -fl "Google Chrome" | grep -v "chrome-profile"
 - **權限最小化與鎖控**：
   - `~/.gemini/config/mcp_config.json` 強制 `0600` 權限。
   - `~/.local-agent-up/runtime/schedule_queue.json` 強制 `0600` 權限，所有讀寫皆使用 `fcntl.flock` 互斥鎖與暫存檔原子替換（`os.replace`）。
-- **9 工具 MCP 與兩階段確認鎖**：
-  - `src.mcp_social_server` 僅暴露 9 個工具（`browser_open`、`browser_snapshot`、`browser_act`、`browser_upload`、`browser_screenshot`、`social_read`、`social_stage_post`、`social_publish_staged`、`social_schedule_manage`），單工具描述皆 `<= 320` 字元。
+- **10 工具 MCP 與兩階段確認鎖**：
+  - `src.mcp_social_server` 僅暴露 10 個工具（`browser_open`、`browser_snapshot`、`browser_act`、`browser_upload`、`browser_screenshot`、`social_inspect_media`、`social_read`、`social_stage_post`、`social_publish_staged`、`social_schedule_manage`），嚴守 `<= 10` 預算且單工具描述皆 `<= 320` 字元。
   - 發文與排程入列一律先由 `social_stage_post` 執行範本／場次／EXIF／`@帳號` 預檢並產生預覽截圖與單次 `confirm_token`，經人類核可後才由 `social_publish_staged(confirm_token)` 執行。
 - **可見本機 Chrome 2FA 人工接手**：
   - 當 `social_read(target="session")` 回報 `login_required` 或 `human_verification_required`，或排程任務轉為 `PAUSED_AUTH_REQUIRED` 時，Agent 必須立即暫停，由人類直接切換至桌面上的專用可見 Chrome 視窗完成登入、2FA 或 CAPTCHA。
@@ -183,7 +183,7 @@ done
 
 預期：`:8080/health` 與 `:8090/health` 連續 3 次皆回傳 HTTP `200 OK`（且 `bridge` 回應內 `llama_server` 為 `ok`），`:9222/json/version` 回傳專用 Chrome 資訊。
 
-### (2) 連續 3 次本機 venv 9 工具 MCP stdio 交握探測
+### (2) 連續 3 次本機 venv 10 工具 MCP stdio 交握與 `social_inspect_media` 離線 EXIF 探測
 
 ```bash
 for i in 1 2 3; do
@@ -206,12 +206,25 @@ msgs = [
 out, err = proc.communicate("\n".join(json.dumps(m) for m in msgs) + "\n", timeout=10)
 lines = [json.loads(line) for line in out.strip().splitlines() if line.strip()]
 tools = lines[-1]["result"]["tools"]
+names = {t["name"] for t in tools}
 max_desc = max(len(t.get("description", "")) for t in tools)
 print(f"tools={len(tools)}, max_desc_len={max_desc}")
-assert len(tools) == 9, f"Expected 9 tools, got {len(tools)}"
+assert len(tools) == 10, f"Expected 10 tools, got {len(tools)}"
+assert "social_inspect_media" in names, "Missing social_inspect_media tool"
 assert max_desc <= 320, f"Tool description exceeds 320 chars: {max_desc}"
 PY
 done
+
+# 離線驗證 social_inspect_media（不啟動 Chrome，確認 EXIF + GPS 脫敏與多批次探勘正常）
+LOCAL_AGENT_CONFIG="$HOME/.local-agent-up/config.yaml" \
+  "$HOME/.local-agent-up/venv/bin/python" - <<'PY'
+import asyncio, json
+from src.mcp_social_server import social_inspect_media
+
+res = json.loads(asyncio.run(social_inspect_media(path=None, include_camera_exif=True)))
+assert res["status"] == "ok", res
+print(f"social_inspect_media ok: mode={res['mode']}, batches={len(res.get('batches', []))}")
+PY
 ```
 
 ### (3) 權限與 `agy-local` Fail-Fast 檢查
