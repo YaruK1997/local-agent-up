@@ -1,5 +1,26 @@
 # 變更紀錄 (`docs/07_changelog.md`)
 
+## `[v0.6.0]` — 2026-12-17
+
+### 新增功能 (Features)
+- **獨立 EXIF 讀取引擎與第 10 個唯讀 MCP 工具 `social_inspect_media` (`src/social/exif_reader.py`, `src/mcp_social_server.py`)**：
+  - 純本機離線、**免開 Chrome** 毫秒讀取 `media_inbox/` 單張圖片或整個收件匣之 `DateTimeOriginal`（自動解析 `year`/`month_abbr`/`day`）、相機／鏡頭／曝光參數與影像幾何方向（支援 EXIF `Orientation` 5/6/7/8 旋轉）。
+  - **隱私防洩漏紅線 (`EC-19`)**：強制預設剝離 `GPSInfo`（`gps_stripped: true`），絕不將私密拍攝地點座標洩漏至上下文或貼文。
+  - 自動反查 `config/events_calendar.yaml` 回傳 `matched_event`；精準維持 **`10 <= 10`** 工具預算（最長描述 `178 <= 320` 字）。
+- **`media_inbox` 子目錄 IG 搜尋找 Coser 暨孫目錄多批次貼文佇列 (`src/social/inbox_discovery.py`, `src/platforms/instagram.py`, `src/mcp_social_server.py`)**：
+  - 預設自動掃描 `media_inbox/<子目錄>/` 與 `<子目錄>/<孫目錄>/`（最大深度 2 層、曾孫目錄輸出 `max_depth_exceeded_warning`、空孫目錄標記 `empty_batch_skipped`、嚴防 `..` 與外部 symlink 逃逸）；無孫目錄為單批、有孫目錄則每孫目錄獨立編為 `PostBatch` 佇列逐批確認。
+  - 擴充 `social_read(target="inbox_search:<subdir>" | "search:<query>", limit=5)` 優先比對 `known_handles.yaml` 並走 EN/ZH-TW/JA IG 搜尋欄（`<= 4.0s`、`limit` 夾制 `1..10`）回傳 Top-N 候選帳號供 `/grill-me` 人工擇定（遇 `login_required`/2FA 立即暫停）。
+- **EN/ZH/JA 照片人像自動標記與多圖輪播強化 (`src/browser/guards.py`, `src/social/template_engine.py`, `src/social/verifier.py`, `src/platforms/instagram.py`, `src/scheduler/`)**：
+  - `MediaGuard` 強化單篇 `1 <= N <= 10` 張輪播上限保護；`verifier.py` 新增直橫混圖軟性告警 `carousel_aspect_warning`。
+  - `ig_cosplay_event_v1` 範本預設啟用 `photo_tag_handle`（自動對齊已確認 `coser_handle`，顯式 `""`/`[]` 可關閉）；`stage_post` 支援 `photo_tag_handles`（上限 20、去重）與 `photo_tag_scope`（`first`/`all`），點擊預覽圖中心精確匹配（`<= 2.0s`），失敗或禁止標記時按 `Escape` 安全降級回報 `photo_tag_status="manual_required"`；`ScheduleJob` 與 `ScheduleWorker` 完整保留 `photo_tag_handles`/`photo_tag_scope`/`batch_id`。
+- **文件與 Prompt 範本同步 (`.agents/skills/social-browser/SKILL.md`, `templates/ig_cosplay_event_post_prompt.md`, `README.md`, `docs/06_deployment_guide.md`)**：同步 10 工具 MCP、`social_inspect_media`、子目錄搜尋、孫目錄多批次佇列與照片自動標記 SOP。
+
+### 驗證與品質指標 (Verification)
+- **Stage 2 Gate 2 自動對齊審查 (`T-606`)**：乾淨上下文 `W4` 核驗 `AC-01`~`AC-09`、`EC-01`~`EC-19`、`NFR-01`~`NFR-05` 與 `T-601`~`T-605` 全數 `PASS`（`0 Critical / 0 Important`）。
+- **Stage 3A / 3B R1–R3 (`T-607`, Exit 0)**：新增 `tests/test_v06_exif_inbox_autotag.py` 並更新 10 工具斷言；`run_stage3b.py --round all` 一次通過（`R1: PASS`、`src/social/` 94.2% / `src/scheduler/` 90.5% / `src/browser/guards.py` 92.3%、`R2: PASS` EC 19/19 100%、`R3: PASS` 雙跑 0 Flaky，`0 Open Defects`、`0 Repair Loops`）。
+- **Stage 4 資安掃描 (Exit 0)**：`0` Secrets、`0` Critical/High/Medium 弱點、`0` 豁免。
+- **Stage 5 實機安裝與探針**：`./scripts/install_global.sh` 更新 `~/.local-agent-up/venv` 與 `mcp_config.json`（`0600`）；連續 **3 次** `8080/health` & `8090/health` HTTP `200 OK`；連續 **3 次**本機 venv **10 工具** MCP stdio 交握與離線 `social_inspect_media` 實測呼叫全數通過（`tools=10`, `max_desc_len=178 <= 320`）。
+
 ## `[v0.5.0]` — 2026-12-17
 
 ### 變更摘要 (Native Metal Regression & PID Control Plane)

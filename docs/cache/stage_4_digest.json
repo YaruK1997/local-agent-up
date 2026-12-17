@@ -1,7 +1,7 @@
 {
   "stage_id": "STAGE_4",
-  "compiled_at": "2026-12-17T09:28:00+00:00",
-  "dev_head_tree": "git-tree:4ab41d0f302bd4a043f11aae034a1ea2d1289e55",
+  "compiled_at": "2026-12-17T13:06:43+00:00",
+  "dev_head_tree": "git-tree:63d36003f0c0a54bed0a3bc7d30a457eaad427a2",
   "completed_tasks": [
     {
       "task_id": "T-201",
@@ -69,6 +69,25 @@
         "compose.gpu.yml",
         ".env.example",
         ".gitignore"
+      ]
+    },
+    {
+      "task_id": "T-604",
+      "summary": "",
+      "modified_files": [
+        "src/scheduler/models.py",
+        "src/scheduler/worker.py",
+        "src/mcp_social_server.py"
+      ]
+    },
+    {
+      "task_id": "T-605",
+      "summary": "",
+      "modified_files": [
+        ".agents/skills/social-browser/SKILL.md",
+        "templates/ig_cosplay_event_post_prompt.md",
+        "README.md",
+        "docs/06_deployment_guide.md"
       ]
     }
   ]

@@ -8,7 +8,7 @@
 
 | 版本 | 規劃主題 | 狀態 | 備註 / 恢復點 |
 | :--- | :--- | :--- | :--- |
-| **`v0.6.0`** | **EXIF/媒體檢視 MCP 工具（`social_inspect_media`）、`media_inbox` 子目錄找 Coser、孫目錄多批次佇列暨照片自動標記** | **`PLANNED`（下一目標）** | 新增第 10 個離線唯讀 MCP 工具 `social_inspect_media`（讀 EXIF + 脫敏 GPS + 反查場次 + 掃描子/孫目錄批次）、預設子目錄 IG 搜尋找 Coser、預設照片自動標記、10 張輪播上限（總工具數 `10 <= 10`） |
+| **`v0.6.0`** | **EXIF/媒體檢視 MCP 工具（`social_inspect_media`）、`media_inbox` 子目錄找 Coser、孫目錄多批次佇列暨照片自動標記** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（新增第 10 工具 `social_inspect_media` 含 GPS 脫敏、子目錄 IG 搜尋找 Coser、孫目錄多批次佇列、預設照片自動標記與 10 張輪播檢核） |
 | **`v0.5.0`** | **回歸本機原生 Metal 與 `agy-daemon` PID 脫鉤控制面** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（`cp/CP-5-20261217_093004`；移除根目錄 Docker 檔案、釋放 ~10.4GB、驗證 3x Metal Healthcheck 與 3x 本機 venv 9 工具 MCP 交握） |
 | **`v0.4.0`** | 全容器化與 `agy-daemon` 控制面整合 | `COMPLETED (Archived in Git)` | 已於 `auto/dev` 通過 Stage 1~5（`cp/CP-5-20261217_031133`）；因 macOS Docker VM 缺乏 Metal 加速而於 `v0.5.0` 轉回本機原生 |
 | **`v0.3.1`** | `agy-local` 與背景守護程式脫鉤 Hotfix | `INTEGRATED -> v0.5.0` | 原生 Shell PID 脫鉤設計正式於 `v0.5.0` 完整落地 |
@@ -16,13 +16,13 @@
 | **`v0.2.0`** | IG 排程發文、Hashtag 正規化與內文 `@` 標註 | `COMPLETED` | 已通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（`cp/CP-5-20261216_012442`） |
 
 ```text
-  [v0.2.0] ──► [v0.3.0] ──► [v0.4.0 (Docker, Archived)] ──► [v0.5.0 COMPLETED] ──► [v0.6.0 PLANNED]
+  [v0.2.0] ──► [v0.3.0] ──► [v0.4.0 (Docker, Archived)] ──► [v0.5.0 COMPLETED] ──► [v0.6.0 COMPLETED]
    排程/9工具   範本/EXIF     容器化基線 (cp/CP-5保留)         原生Metal+PID控制面   照片自動標記+原生輪播強化
 ```
 
 ---
 
-## `[v0.6.0]` EXIF/媒體檢視 MCP 工具（`social_inspect_media`）、子目錄找 Coser、孫目錄多批次佇列暨照片自動標記規劃（Planned — Next Target）
+## `[v0.6.0]` EXIF/媒體檢視 MCP 工具（`social_inspect_media`）、子目錄找 Coser、孫目錄多批次佇列暨照片自動標記規劃（Completed @ `CP-5`）
 
 本節為 `local-agent-up` **`v0.6.0`** 規劃基準：針對 [`templates/ig_cosplay_event_caption.yaml`](file:///Users/yaru/Desktop/side-project/local-agent-up/templates/ig_cosplay_event_caption.yaml) 補齊四大實戰能力——(1) **新增第 10 個本機唯讀 MCP 工具 `social_inspect_media`（免開 Chrome 毫秒讀取圖片 EXIF、解析拍攝日期／相機鏡頭／解析度、自動脫敏 GPS、反查 `events_calendar.yaml` 場次並掃描 `<子目錄>/<孫目錄>` 批次佇列）**、(2) **以 `media_inbox/<子目錄名稱>` 預設自動執行 IG 搜尋查找候選 Coser 人選**（搭配 `/grill-me` 人工確認，絕不盲猜誤標）、(3) **`photo_tag_handle` 照片內人像自動標記**、(4) **多張照片原生輪播（Carousel）10 張上限與直橫比例防錯**，嚴格守住 Gemma 4 E4B **`10 <= 10` 工具上限（單描述 `<= 320` 字）** 與 **`social_stage_post` ➔ 人類核可 ➔ `social_publish_staged(confirm_token)`** 兩階段紅線。
 
