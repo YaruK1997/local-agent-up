@@ -60,6 +60,9 @@ class TemplateRenderResult:
     hashtag_placement: str
 
 
+RenderedCaption = TemplateRenderResult
+
+
 def _resolve_templates_dir(templates_dir: Path | str) -> Path:
     if not isinstance(templates_dir, (Path, str)):
         raise GuardError("templates_dir must be a Path or string.")
@@ -248,11 +251,24 @@ def render_template(
         if is_required and (val is None or is_empty_str or is_empty_list):
             raise GuardError(f"Missing required field {field_name!r} for {template_id!r}.")
 
+        if field_name == "photo_tag_handle" and field_name in template_vars:
+            if val is None or (isinstance(val, str) and val.strip().lower() in ("", "none")):
+                resolved[field_name] = None
+                continue
+
         if val is None:
             resolved[field_name] = [] if raw_spec.get("type") == "list[string]" else None
             continue
 
         resolved[field_name] = _validate_field_value(field_name, val, raw_spec)
+
+    if (
+        "photo_tag_handle" in fields_spec
+        and "photo_tag_handle" not in template_vars
+        and resolved.get("photo_tag_handle") is None
+        and resolved.get("coser_handle")
+    ):
+        resolved["photo_tag_handle"] = resolved["coser_handle"]
 
     if any(k in resolved for k in ("year", "month_abbr", "day")):
         event_date = validate_template_date(

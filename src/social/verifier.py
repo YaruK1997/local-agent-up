@@ -18,6 +18,7 @@ from src.social.caption_builder import (
     extract_caption_mentions,
     normalize_hashtags,
 )
+from src.social.exif_reader import inspect_image_exif
 
 _EXIF_IFD_TAG = 0x8769
 _EXIF_DATETIME_ORIGINAL = 36867
@@ -56,6 +57,7 @@ class VerificationReport:
     handle_results: list[dict[str, Any]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     severe_issues: list[str] = field(default_factory=list)
+    carousel_aspect_warning: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable dictionary representation of the report."""
@@ -73,6 +75,7 @@ class VerificationReport:
             "severe_issue_count": len(self.severe_issues),
             "warnings": list(self.warnings),
             "severe_issues": list(self.severe_issues),
+            "carousel_aspect_warning": self.carousel_aspect_warning,
         }
 
 
@@ -394,6 +397,45 @@ def verify_media_exif_against_date(
     }
 
 
+def check_carousel_aspect_ratios(media_paths: list[Path | str]) -> dict[str, Any]:
+    """Detect mixed portrait/landscape photos in a carousel using GPS-stripped EXIF geometry."""
+    orientations: list[str] = []
+    details: list[dict[str, Any]] = []
+
+    for media_path in media_paths or []:
+        info = inspect_image_exif(media_path, include_camera_exif=False)
+        orient = info.get("orientation")
+        if isinstance(orient, str):
+            orientations.append(orient)
+        details.append(
+            {
+                "file": info["file"],
+                "width": info["width"],
+                "height": info["height"],
+                "aspect_ratio": info["aspect_ratio"],
+                "orientation": orient,
+                "gps_stripped": True,
+            }
+        )
+
+    has_mixed = (
+        len(media_paths or []) > 1
+        and "portrait" in orientations
+        and "landscape" in orientations
+    )
+    warning: str | None = (
+        "Mixed portrait and landscape photos detected in carousel; "
+        "Instagram will crop subsequent slides to match the first slide's aspect ratio."
+        if has_mixed
+        else None
+    )
+    return {
+        "carousel_aspect_warning": warning,
+        "orientations": orientations,
+        "details": details,
+    }
+
+
 def _normalize_known_handles_map(known_handles: dict[str, Any] | None) -> dict[str, Any]:
     """Normalize known_handles dict keys to lowercase handle without '@'."""
     if not known_handles or not isinstance(known_handles, dict):
@@ -643,6 +685,7 @@ async def run_pre_stage_verification(
     handle_check_timeout_sec: float = 5.0,
     strict_verify: bool = False,
     caption: str | None = None,
+    photo_tag_handles: list[str] | None = None,
 ) -> VerificationReport:
     """Run calendar, EXIF, and @handle verification before staging a post."""
     warnings: list[str] = []
@@ -659,6 +702,8 @@ async def run_pre_stage_verification(
     effective_handles = list(handles) if handles is not None else []
     if caption:
         effective_handles.extend(extract_caption_mentions(caption))
+    if photo_tag_handles:
+        effective_handles.extend(photo_tag_handles)
 
     # Load explicit calendar/known_handles up front so corrupt files always raise GuardError (EC-09).
     loaded_calendar: dict[str, Any] | None = None
@@ -706,6 +751,13 @@ async def run_pre_stage_verification(
         exif_status = "skipped"
         exif_results = []
 
+    carousel_aspect_warning: str | None = None
+    if media_paths:
+        aspect_res = check_carousel_aspect_ratios(media_paths)
+        carousel_aspect_warning = aspect_res["carousel_aspect_warning"]
+        if carousel_aspect_warning:
+            warnings.append(carousel_aspect_warning)
+
     handle_res = await verify_handles(
         handles=effective_handles,
         reader=reader,
@@ -732,6 +784,7 @@ async def run_pre_stage_verification(
             handle_results=handle_results,
             warnings=warnings,
             severe_issues=severe_issues,
+            carousel_aspect_warning=carousel_aspect_warning,
         )
 
     any_checked = any(
@@ -757,9 +810,13 @@ async def run_pre_stage_verification(
         handle_results=handle_results,
         warnings=warnings,
         severe_issues=severe_issues,
+        carousel_aspect_warning=carousel_aspect_warning,
     )
 
     if strict_verify and severe_issues:
         raise GuardError("; ".join(severe_issues))
 
     return report
+
+
+verify_before_stage = run_pre_stage_verification
