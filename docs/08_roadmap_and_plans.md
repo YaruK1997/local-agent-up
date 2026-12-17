@@ -8,19 +8,135 @@
 
 | 版本 | 規劃主題 | 狀態 | 備註 / 恢復點 |
 | :--- | :--- | :--- | :--- |
-| **`v0.4.0`** | **全容器化與 `agy-daemon` 控制面整合** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5（Alpine 0-CVE 雙映像、3x 健康探針 & 3x 9工具 MCP 實測，`CP-0` ~ `CP-5`） |
-| **`v0.3.1`** | `agy-local` 與背景守護程式脫鉤 Hotfix | `INTEGRATED -> v0.4.0` | 原生 Shell 脫鉤設計已升版整合至 `v0.4.0` `agy-daemon` 控制面 |
+| **`v0.5.0`** | **回歸本機原生 Metal 與 `agy-daemon` PID 脫鉤控制面** | **`PLANNED`（下一目標）** | 經 `/grill-me` 定案：移除 Docker 預設路徑改回 Apple M3 Metal + 原生 Chrome，保留 `agy-daemon` 脫鉤控制面與 2026 場次表 |
+| **`v0.4.0`** | 全容器化與 `agy-daemon` 控制面整合 | `COMPLETED (Archived in Git)` | 已於 `auto/dev` 通過 Stage 1~5（`cp/CP-5-20261217_031133`）；因 macOS Docker VM 缺乏 Metal 加速而於 `v0.5.0` 轉回本機原生 |
+| **`v0.3.1`** | `agy-local` 與背景守護程式脫鉤 Hotfix | `INTEGRATED -> v0.5.0` | 原生 Shell PID 脫鉤設計正式於 `v0.5.0` 完整落地 |
 | **`v0.3.0`** | IG 文案範本引擎、場次/EXIF/`@帳號`防錯校驗暨日文介面 | `COMPLETED` | 已通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（`cp/CP-5-20261216_105505`） |
 | **`v0.2.0`** | IG 排程發文、Hashtag 正規化與內文 `@` 標註 | `COMPLETED` | 已通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（`cp/CP-5-20261216_012442`） |
 
 ```text
-  [v0.2.0 COMPLETED] ──► [v0.3.0 COMPLETED] ──► (v0.3.1 脫鉤構想整合) ──► [v0.4.0 COMPLETED]
-   Hashtag/@/排程/9工具     範本/EXIF/帳號/日文UI      agy-daemon 控制面         全容器化 + noVNC + Compose
+  [v0.2.0] ──► [v0.3.0] ──► [v0.4.0 (Docker, Archived)] ──► [v0.5.0 PLANNED (Native Metal + agy-daemon)]
+   排程/9工具   範本/EXIF     容器化基線 (cp/CP-5保留)         回歸本機 Metal + PID 控制面 + 零彈窗
 ```
 
 ---
 
-## `[v0.4.0]` 全容器化與 `agy-daemon` 控制面整合規劃（Completed @ `CP-5`）
+## `[v0.5.0]` 回歸本機原生 Metal 與 `agy-daemon` PID 脫鉤控制面規劃（Planned — Next Target）
+
+本節為 `local-agent-up` **`v0.5.0`** 規劃基準：針對 Apple Silicon（M3 24GB）上 Docker Linux VM 無法透傳 Metal GPU（導致 `llama.cpp` 僅能跑 CPU 推論、noVNC 軟體渲染延遲、且額外佔用 8GB 重複模型空間）之痛點，於 `auto/dev` 正向演進回**全本機原生執行架構**，同時完整保留 `agy-daemon` 生命週期脫鉤、不彈窗 `agy-local`、2026 台灣場次日曆表（FF/PF/CCF/CWT）與所有 `v0.2.0`/`v0.3.0` 安全護欄。
+
+### 1. `/grill-me` 已確認之四大架構決策
+
+| 決策維度 | 確認方案 | 設計理由 |
+| :--- | :--- | :--- |
+| **1. 目標架構** | **全本機原生（Metal `llama-server` + 本機 Python venv + 原生 Chrome CDP）＋ `agy-daemon` 脫鉤控制面** | 恢復 Apple M3 Metal 滿血推論速度與原生瀏覽器流暢度，同時根治 `v0.3.0` 每次執行 `agy-local` 反覆彈出 Chrome 的問題 |
+| **2. Git 版控與 Docker 檔案處置** | **在 `auto/dev` 正向演進 `v0.5.0` 並移除根目錄 Docker 檔案** | 移除 `Dockerfile`、`docker/`、`.dockerignore`、`compose.yml`、`compose.gpu.yml`、`.env.example`，避免雙軌維護；完整保留 Git 歷史與不可變 `v0.4.0` 標籤 `cp/CP-5-20261217_031133` 隨時可查閱 |
+| **3. 持久化路徑與磁碟清理** | **統一回歸 `~/.local-agent-up/` 全域家目錄，並清理重複的 `./data/` 與容器映像** | 直接沿用既有的 `~/.local-agent-up/chrome-profile`（327MB，已登入 IG）、`~/.cache/huggingface`（8.5GB GGUF）與 `~/.local-agent-up/runtime/schedule_queue.json`（`0600`），釋放 8GB+ 重複模型與容器空間 |
+| **4. 進程管理與 MCP 模式** | **原生 PID 檔控制 ＋ 嚴格隔離個人 Chrome ＋ 本機 venv stdio MCP** | `agy-daemon up` 預設僅開 `llama` + `bridge`（0 Chrome 彈窗）；`down chrome` 嚴格比對 `--user-data-dir=~/.local-agent-up/chrome-profile` 絕不誤殺個人 Chrome；`mcp_config.json` 直連 `~/.local-agent-up/venv/bin/python -m src.mcp_social_server` 毫秒啟動 |
+
+### 2. 本機原生脫鉤架構與控制流圖 (ASCII)
+
+```text
++----------------------------------------------------------------------------------------------+
+| macOS Host (Apple M3 24GB — 全本機原生執行，無 Docker VM 開銷)                               |
+|                                                                                              |
+|  (A) 守護程式控制面: ~/.local/bin/agy-daemon {up|down|restart|status|logs} [target]          |
+|       ├─ llm (up 預設)    = llama-server (:8080, Metal -ngl 99) + gemini_bridge (:8090)      |
+|       ├─ social (顯式按需) = 專用 Chrome CDP (:9222) + ScheduleWorker (0600 + flock)          |
+|       └─ all (down 預設)  = llm + social (一鍵優雅終止並釋放所有記憶體，不誤殺個人 Chrome)     |
+|                                                                                              |
+|  (B) 脫鉤唯讀前端: ~/.local/bin/agy-local [--with-llm] [--with-social] [--sdk] [agy args...] |
+|       └─ 預設唯讀 Fail-Fast 健康檢查 (127.0.0.1:8090/health <= 0.5s，絕不擅自彈出 Chrome)     |
+|                                                                                              |
+|  (C) 本機高速 MCP: ~/.gemini/config/mcp_config.json                                          |
+|       └─ social_browser -> ~/.local-agent-up/venv/bin/python -m src.mcp_social_server        |
+|          (9 工具 <=320字、毫秒啟動、連 127.0.0.1:9222、遇未啟動明確提示 agy-daemon up social) |
+|                                                                                              |
+|  (D) 統一全域資料家目錄: ~/.local-agent-up/ (與 ~/.cache/huggingface 共享單一份 GGUF)         |
+|       ├─ venv/ | bin/ | config.yaml | agy-local-settings.json | templates/ | config/         |
+|       ├─ chrome-profile/ (327MB 持久化 IG 登入態) | media_inbox/ (媒體白名單收件匣)          |
+|       └─ runtime/{*.pid, logs/, screenshots/, schedule_queue.json [0600 + flock]}            |
++----------------------------------------------------------------------------------------------+
+```
+
+### 3. 功能需求 (`FR-01` ~ `FR-05`)
+
+- **`FR-01` 移除根目錄 Docker 檔案與精簡 `.gitignore`**：
+  - 移除 `Dockerfile`、`docker/Dockerfile.chrome`、`.dockerignore`、`compose.yml`、`compose.gpu.yml`、`.env.example`（保留不可變 Git 歷史與 `cp/CP-5-20261217_031133` 標籤）。
+  - 維持 `.gitignore` 保護 `.env`、`.runtime/`、`chrome-profile/`、`*.gguf`、`data/`、`media_inbox/*`、`.scratch/`、`.worktrees/`。
+- **`FR-02` 本機原生 PID 控制面 `scripts/agy-daemon` 與安全 `scripts/start_chrome.sh`**：
+  - `scripts/agy-daemon` 改為純本機原生守護進程管理器（使用 `~/.local-agent-up/runtime/{llama,bridge,chrome,scheduler}.pid` 與 `~/.local-agent-up/runtime/logs/*.log`）：
+    - `up [llm|social|all|llama|bridge|chrome|scheduler]`（無參數預設 **`llm`**，啟動 Metal `llama-server` + `gemini_bridge`，**0 Chrome 彈窗**）。
+    - `down [llm|social|all|llama|bridge|chrome|scheduler]`（無參數預設 **`all`**，優雅 `SIGTERM` ➔ 逾時 `SIGKILL` 並清除 PID 檔；關閉 `chrome` 時**強制檢查行程指令列含專用 `chrome-profile` 路徑**，絕不誤殺使用者個人 Chrome）。
+    - `restart [target]`、`status`（列印四項服務存活/PID/埠健康與 `~/.local-agent-up/runtime/schedule_queue.json` `0600` 權限）、`logs [service] [args...]`。
+    - 保留 `mcp` 子指令直接 `exec ~/.local-agent-up/venv/bin/python -m src.mcp_social_server` 作為向下相容入口。
+    - 自動清理過期 stale PID，確保重複 `up` / `down` 100% 冪等；非法子指令或目標回非零碼與 Usage。
+  - `scripts/start_chrome.sh` 回歸原生 macOS 專用 Chrome CDP (`127.0.0.1:9222`) 啟動器，加入已運行偵測與防重複彈窗鎖控，並寫入 `chrome.pid`。
+- **`FR-03` 脫鉤唯讀 Fail-Fast `scripts/agy-local`**：
+  - 維持預設唯讀 Fail-Fast 健康檢核（`<= 0.5s` 檢查 `127.0.0.1:8090/health`，準確辨識 `ok` / `loading` (`503`) / `unreachable`，絕不彈出 Chrome）。
+  - 支援 `--with-llm`（先執行 `agy-daemon up llm` 並等待就緒）、`--with-social`（額外執行 `agy-daemon up social`）、`--sdk`（呼叫 `~/.local-agent-up/venv/bin/python -m src.agent_core`）與完整參數透傳 `agy`。
+- **`FR-04` 本機原生組態、CDP 引導與 2026 場次表整合 (`src/browser/cdp_controller.py`, `src/config.py`, `src/gemini_bridge.py`, `config/events_calendar.yaml`)**：
+  - `src/browser/cdp_controller.py`：CDP 不可達錯誤訊息改為引導執行 `agy-daemon up social`（並於需要登入／2FA 時在可見的本機專用 Chrome 視窗完成，移除 `127.0.0.1:6080` noVNC 指引）。
+  - 保留 `src/config.py` 環境變數覆寫與 `GuardError` 校驗、`src/gemini_bridge.py` `/health` 區分 `ok`/`loading`(`503`)/`unreachable`、以及完整 2026 `config/events_calendar.yaml`（FF/PF/CCF/CWT 共 21 場次）。
+- **`FR-05` 本機全域安裝與文件同步 (`scripts/install_global.sh`, `.agents/skills/social-browser/SKILL.md`, `README.md`, `docs/06_deployment_guide.md`)**：
+  - `scripts/install_global.sh` 回歸完整安裝 `~/.local-agent-up/venv`（non-editable Python 3.12）、安裝 `bin/{start_llama.sh,start_bridge.sh,start_chrome.sh,start_scheduler.sh}`、建立 `~/.local/bin/{agy-daemon,agy-local,llama-local}` symlink、同步 `templates/*.yaml` 與 2026 `config/events_calendar.yaml`、將 `~/.gemini/config/mcp_config.json` 的 `social_browser` 改回直連 `~/.local-agent-up/venv/bin/python -m src.mcp_social_server`（`0600` 權限），並同步 `SKILL.md`。
+  - 更新 `SKILL.md`、`README.md`（保留高易用性速查卡、四大情境與排錯表，改寫為本機原生 Metal 與可見 Chrome 2FA 操作）與 `docs/06_deployment_guide.md`。
+
+### 4. 七大類邊界條件 (`EC-01` ~ `EC-14`)
+
+1. **空值／缺失**：
+   - `EC-01`：`agy-daemon up` 無參數預設僅啟動 `llm`（`llama` + `bridge`，0 Chrome、0 scheduler）。
+   - `EC-02`：`~/.local-agent-up/runtime` 或 `schedule_queue.json` 缺失時自動初始化並強制 `0600` 權限。
+2. **極大值／溢位**：
+   - `EC-03`：單一服務超過等待上限未就緒時（如 `llama` 啟動逾時或 `bridge` 無法連線）清楚回報非零錯誤碼與日誌路徑，不無限掛起。
+   - `EC-04`：截圖與日誌集中寫入 `~/.local-agent-up/runtime/{screenshots,logs}`，不污染使用者執行 `agy-local` 的任意工作目錄。
+3. **非法格式**：
+   - `EC-05`：未知 `agy-daemon` 子指令或非法服務目標名稱回傳非零退出碼與完整 Usage。
+   - `EC-06`：`LLAMA_HOST` / `LLAMA_BASE_URL` / `CHROME_CDP_HOST` 設為非法協定、含帳密或非法埠號時拋出 `GuardError`。
+4. **逾時／斷線**：
+   - `EC-07`：`llama-server` 載入模型回傳 HTTP `503` 時，bridge `/health` 回報 `loading` 且 `agy-local` 於 `<= 0.5s` 清楚顯示 `LOADING` 並快速退出。
+   - `EC-08`：`social` 未啟動（`127.0.0.1:9222` 不可達）時，MCP 呼叫立即回傳「請執行 `agy-daemon up social`」指引，絕不自動彈出 Chrome。
+5. **資料遺失／損毀**：
+   - `EC-09`：PID 檔殘留無效/過期行程編號（stale PID）時，`agy-daemon status`/`up`/`down` 自動偵測並安全清理，不誤報存活或報錯。
+   - `EC-10`：執行 `agy-daemon down` 與重跑 `./scripts/install_global.sh` 後，`~/.local-agent-up/chrome-profile`、`~/.local-agent-up/runtime/schedule_queue.json` 與既有 `config.yaml` 100% 保留。
+6. **併發／冪等**：
+   - `EC-11`：重複執行 `agy-daemon up` 或 `agy-daemon down` 保持 100% 冪等（不重複拉起多個 `llama-server` 或 Chrome 視窗，無錯誤退出碼）。
+   - `EC-12`：本機 `mcp` 行程與背景 `scheduler` 同時讀寫 `~/.local-agent-up/runtime/schedule_queue.json` 時透過 `fcntl.flock` 維持原子互斥與 `0600` 權限。
+7. **權限／風控**：
+   - `EC-13`：`agy-daemon down chrome` / `down all` 嚴格比對 `--user-data-dir` 含專用 `chrome-profile` 才終止行程，100% 隔離不誤殺使用者個人 Chrome；所有本機服務僅監聽 `127.0.0.1`。
+   - `EC-14`：嚴格維持 `9` 個 MCP 工具（單描述 `<= 320` 字元）與 `social_stage_post` ➔ 人類核可 ➔ `social_publish_staged(confirm_token)` 兩階段安全門鎖；遇登入／2FA 一律暫停交由人類於可見本機 Chrome 視窗完成。
+
+### 5. 非功能需求 (`NFR-01` ~ `NFR-05`)
+
+- `NFR-01`：`agy-local` 唯讀健康檢查耗時 `<= 0.5s`，且 **0 次**非預期瀏覽器啟動。
+- `NFR-02`：`agy-daemon down` 100% 釋放受管行程（`llama`/`bridge`/`chrome`/`scheduler`）與監聽埠，且 0 次誤殺個人 Chrome。
+- `NFR-03`：本機原生 Metal `llama-server` (`8080`)、`gemini_bridge` (`8090`) 連續 **3 次** HTTP `200 OK` Healthcheck 與 **3 次**本機 venv 9 工具 MCP stdio 交握全數通過。
+- `NFR-04`：全專案行覆蓋率 `>= 80%`、核心模組（`src/social/`, `src/scheduler/`, `src/browser/guards.py`）`>= 90%`、7 類 14 項邊界對應率 `100%`。
+- `NFR-05`：Stage 4 資安掃描 `0` Secrets / `0` Critical-High-Medium 弱點、`schedule_queue.json` 與 `mcp_config.json` 權限 `0600`、`tests/test_guards_and_bridge.py` 7 項與既有全套測試 100% 通過。
+
+### 6. 建議階段 2 平行 Worktree DAG (`T-501` ~ `T-507`)
+
+| Task ID | Batch | Role | Allowed Paths (嚴格互斥) | 核心職責 |
+| :--- | :--- | :--- | :--- | :--- |
+| **`T-501`** | Batch 1 | `W3_CODER` | `Dockerfile`, `docker/Dockerfile.chrome`, `.dockerignore`, `compose.yml`, `compose.gpu.yml`, `.env.example` | 移除根目錄 Docker 容器檔案（保留 Git 歷史與 `cp/CP-5-20261217_031133` 標籤） |
+| **`T-502`** | Batch 1 | `W3_CODER` | `src/browser/cdp_controller.py`, `src/config.py`, `config/settings.yaml` | 更新 CDP 不可達指引為本機 `agy-daemon up social` 與可見 Chrome 視窗（移除 noVNC 引用），保留環境變數覆寫與 `GuardError` 校驗 |
+| **`T-503`** | Batch 2 | `W3_CODER` | `scripts/agy-daemon`, `scripts/agy-local`, `scripts/start_chrome.sh` | 實作本機原生 PID 版 `agy-daemon`（含個人 Chrome 隔離保護）、脫鉤唯讀 `agy-local` 與防重複彈窗 `start_chrome.sh` |
+| **`T-504`** | Batch 2 | `W3_CODER` | `scripts/install_global.sh`, `.agents/skills/social-browser/SKILL.md` | 回歸本機 `~/.local-agent-up/venv` 全域安裝、`mcp_config.json` 直連本機 venv、2026 場次表同步與本機可見 Chrome 2FA SOP |
+| **`T-505`** | Batch 3 | `W3_CODER` | `README.md`, `docs/06_deployment_guide.md` | 同步本機原生 Metal + `agy-daemon` 高易用性操作手冊與維運部署指南 |
+| **`T-506`** | Stage 3A | `W4_REVIEWER_TESTER` | `tests/test_daemon_and_container.py` (移除或改名為 `tests/test_native_daemon_cli.py`), `docs/03_test_plan.md` | 重寫離線確定性原生 PID 守護程式、`agy-local` Fail-Fast、個人 Chrome 防誤殺、安裝沙盒與 `EC-01`~`EC-14` 測試套件 |
+| **`T-507`** | Gate 2 | `W4_REVIEWER_TESTER` | `docs/02_auto_review.md`, `.scratch/review/stage2_gate_result.json` | 乾淨上下文執行 `prepare-review --stage 2` 自動對齊審查（0 Critical / 0 Important ➔ `CP-2`） |
+
+### 7. Stage 5 本機原生 Metal 探針與磁碟清理驗收清單
+
+1. 確認本機 Docker 容器全數停止，清理重複的專案 `./data/`（釋放 ~8GB 重複模型與空白 Profile）與本專案 Docker 映像（`local-agent-up:latest`、`local-agent-up-chrome:latest`）。
+2. 執行 `./scripts/install_global.sh` 完成 `~/.local-agent-up/` 全域安裝（驗證 `~/.local/bin/{agy-daemon,agy-local,llama-local}`、`~/.gemini/config/mcp_config.json` `0600` 直連本機 venv、`events_calendar.yaml` 含 2026 場次）。
+3. 執行 `agy-daemon up`（預設 `llm`）：確認本機 Metal `llama-server` (`8080`) 與 `gemini_bridge` (`8090`) 啟動且 **0 Chrome 彈窗**；連續 **3 次** `http://127.0.0.1:8080/health` 與 `http://127.0.0.1:8090/health` 回傳 `HTTP 200 OK`。
+4. 執行 `agy-daemon status` 確認所有狀態與 `~/.local-agent-up/runtime/schedule_queue.json` `0600` 權限；連續 **3 次** 本機 venv 9 工具 MCP stdio 交握通過。
+5. 執行 `agy-daemon down` 確認所有受管 PID 與監聽埠（`8080`/`8090`）100% 釋放且個人 Chrome 不受影響。
+
+---
+
+## `[v0.4.0]` 全容器化與 `agy-daemon` 控制面整合規劃（Completed @ `CP-5` — Archived in Git）
 
 本節為 `local-agent-up` **`v0.4.0`** 全容器化暨 `agy-daemon` 脫鉤架構基準（接續 `v0.3.0` 基線，整併並升級 `[v0.3.1]` 脫鉤設計為單一控制面），供全新 `/goal` 會話於隔離分支直接推進 Stage 1 ~ `CP-5` 與 Stage 5 容器探針驗證。
 

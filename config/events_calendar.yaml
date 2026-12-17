@@ -2,6 +2,7 @@ schema_version: "1.0"
 timezone: "Asia/Taipei"
 
 events:
+  # --- Fancy Frontier (FF) ---
   FF46:
     name: "Fancy Frontier 46"
     series: "FF"
@@ -26,6 +27,7 @@ events:
       Day2: "2027-02-06"
       Day3: "2027-02-07"
 
+  # --- Comic World Taiwan (CWT / CWT-T / CWT-K) ---
   CWT68:
     name: "Comic World Taiwan 68"
     series: "CWT"
@@ -40,6 +42,55 @@ events:
       Day1: "2025-02-08"
       Day2: "2025-02-09"
 
+  CWT72:
+    name: "Comic World Taiwan 72 (Taipei)"
+    series: "CWT"
+    dates:
+      Day1: "2026-02-21"
+      Day2: "2026-02-22"
+
+  CWT73:
+    name: "Comic World Taiwan 73 (Taipei)"
+    series: "CWT"
+    dates:
+      Day1: "2026-08-08"
+      Day2: "2026-08-09"
+
+  CWT74:
+    name: "Comic World Taiwan 74 (Taipei)"
+    series: "CWT"
+    dates:
+      Day1: "2026-12-12"
+      Day2: "2026-12-13"
+
+  CWTT35:
+    name: "Comic World Taiwan T35 (Taichung)"
+    series: "CWT"
+    dates:
+      Day1: "2026-02-28"
+
+  CWTT36:
+    name: "Comic World Taiwan T36 (Taichung)"
+    series: "CWT"
+    dates:
+      Day1: "2026-08-29"
+      Day2: "2026-08-30"
+
+  CWTK50:
+    name: "Comic World Taiwan K50 (Kaohsiung)"
+    series: "CWT"
+    dates:
+      Day1: "2026-03-07"
+      Day2: "2026-03-08"
+
+  CWTK51:
+    name: "Comic World Taiwan K51 (Kaohsiung)"
+    series: "CWT"
+    dates:
+      Day1: "2026-09-05"
+      Day2: "2026-09-06"
+
+  # --- Petit Fancy (PF) ---
   PF41:
     name: "Petit Fancy 41"
     series: "PF"
@@ -53,3 +104,54 @@ events:
     dates:
       Day1: "2025-11-01"
       Day2: "2025-11-02"
+
+  PF44:
+    name: "Petit Fancy 44"
+    series: "PF"
+    dates:
+      Day1: "2026-05-16"
+      Day2: "2026-05-17"
+
+  PF45:
+    name: "Petit Fancy 45"
+    series: "PF"
+    dates:
+      Day1: "2026-11-07"
+      Day2: "2026-11-08"
+
+  # --- Cosplay Comic Festival (CCF) ---
+  CCF05:
+    name: "Cosplay Comic Festival 05 (Taichung)"
+    series: "CCF"
+    dates:
+      Day1: "2026-01-31"
+      Day2: "2026-02-01"
+
+  CCF06:
+    name: "Cosplay Comic Festival 06 (Kaohsiung)"
+    series: "CCF"
+    dates:
+      Day1: "2026-04-04"
+      Day2: "2026-04-05"
+
+  CCF07:
+    name: "Cosplay Comic Festival 07 (Taichung)"
+    series: "CCF"
+    dates:
+      Day1: "2026-07-04"
+      Day2: "2026-07-05"
+
+  CCF08:
+    name: "Cosplay Comic Festival 08 (Taipei)"
+    series: "CCF"
+    dates:
+      Day1: "2026-10-09"
+      Day2: "2026-10-10"
+      Day3: "2026-10-11"
+
+  CCF09:
+    name: "Cosplay Comic Festival 09 (Taichung)"
+    series: "CCF"
+    dates:
+      Day1: "2026-12-25"
+      Day2: "2026-12-26"
