@@ -3,6 +3,9 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GLOBAL_HOME="${LOCAL_AGENT_HOME:-$HOME/.local-agent-up}"
+LOCAL_BIN="${LOCAL_BIN:-$HOME/.local/bin}"
+GEMINI_CONFIG_DIR="${GEMINI_CONFIG_DIR:-$HOME/.gemini/config}"
+
 BIN_DIR="$GLOBAL_HOME/bin"
 VENV_DIR="$GLOBAL_HOME/venv"
 LOGS_DIR="$GLOBAL_HOME/runtime/logs"
@@ -11,26 +14,87 @@ INBOX_DIR="$GLOBAL_HOME/media_inbox"
 PROFILE_DIR="$GLOBAL_HOME/chrome-profile"
 TEMPLATES_DIR="$GLOBAL_HOME/templates"
 CONFIG_DIR="$GLOBAL_HOME/config"
-LOCAL_BIN="$HOME/.local/bin"
+
+DATA_DIR="$ROOT_DIR/data"
+DATA_QUEUE_FILE="$DATA_DIR/runtime/schedule_queue.json"
 
 FORCE=0
-if [[ "${1:-}" == "--force" ]]; then
-  FORCE=1
+WITH_HOST_VENV=0
+
+usage() {
+  cat <<'EOF'
+Usage: install_global.sh [--force] [--with-host-venv]
+
+Options:
+  --force           Overwrite existing ~/.local-agent-up/config.yaml
+  --with-host-venv  Build host Python venv (~/.local-agent-up/venv) and legacy host launcher scripts
+  -h, --help        Show this help message
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --force)
+      FORCE=1
+      shift
+      ;;
+    --with-host-venv)
+      WITH_HOST_VENV=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "ERROR: Unknown option '$1'" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+
+echo "==> [1/5] Initializing project ./data/* and global directories ..."
+mkdir -p \
+  "$DATA_DIR/models" \
+  "$DATA_DIR/media_inbox" \
+  "$DATA_DIR/runtime" \
+  "$DATA_DIR/runtime/screenshots" \
+  "$DATA_DIR/runtime/logs" \
+  "$DATA_DIR/chrome-profile"
+
+if [[ ! -f "$DATA_QUEUE_FILE" ]]; then
+  printf '{"jobs": []}\n' > "$DATA_QUEUE_FILE"
+fi
+chmod 0600 "$DATA_QUEUE_FILE"
+
+mkdir -p \
+  "$LOGS_DIR" \
+  "$SHOTS_DIR" \
+  "$INBOX_DIR" \
+  "$PROFILE_DIR" \
+  "$TEMPLATES_DIR" \
+  "$CONFIG_DIR" \
+  "$LOCAL_BIN" \
+  "$GEMINI_CONFIG_DIR/skills/social-browser"
+
+echo "==> [2/5] Checking host Python venv mode ..."
+if [[ "$WITH_HOST_VENV" -eq 1 ]]; then
+  echo "    Building host venv into $VENV_DIR (--with-host-venv) ..."
+  if [[ ! -d "$VENV_DIR" ]]; then
+    uv venv --python 3.12 "$VENV_DIR"
+  fi
+  uv pip install --python "$VENV_DIR/bin/python" --reinstall "$ROOT_DIR"
+else
+  echo "    Lightweight global install (skipping host venv; pass --with-host-venv if needed)."
 fi
 
-echo "==> [1/5] Preparing global directories under $GLOBAL_HOME ..."
-mkdir -p "$BIN_DIR" "$LOGS_DIR" "$SHOTS_DIR" "$INBOX_DIR" "$PROFILE_DIR" "$TEMPLATES_DIR" "$CONFIG_DIR" "$LOCAL_BIN"
-
-echo "==> [2/5] Installing Python runtime into $VENV_DIR (non-editable) ..."
-if [[ ! -d "$VENV_DIR" ]]; then
-  uv venv --python 3.12 "$VENV_DIR"
-fi
-uv pip install --python "$VENV_DIR/bin/python" --reinstall "$ROOT_DIR"
-
-echo "==> [3/5] Syncing templates, calendar & writing global config ..."
-if compgen -G "$ROOT_DIR/templates/*.yaml" >/dev/null; then
-  cp "$ROOT_DIR"/templates/*.yaml "$TEMPLATES_DIR/"
-fi
+echo "==> [3/5] Syncing templates, calendar & writing global settings ..."
+for tmpl in "$ROOT_DIR"/templates/*.yaml; do
+  if [[ -e "$tmpl" ]]; then
+    cp "$tmpl" "$TEMPLATES_DIR/"
+  fi
+done
 if [[ -f "$ROOT_DIR/config/events_calendar.yaml" ]]; then
   cp "$ROOT_DIR/config/events_calendar.yaml" "$CONFIG_DIR/events_calendar.yaml"
 fi
@@ -176,8 +240,10 @@ cat >"$GLOBAL_HOME/agy-local-settings.json" <<'EOF'
 }
 EOF
 
-echo "==> [4/5] Installing global launcher scripts into $BIN_DIR ..."
-cat >"$BIN_DIR/start_llama.sh" <<'EOF'
+if [[ "$WITH_HOST_VENV" -eq 1 ]]; then
+  echo "    Installing legacy host launcher scripts into $BIN_DIR ..."
+  mkdir -p "$BIN_DIR"
+  cat >"$BIN_DIR/start_llama.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -207,7 +273,7 @@ exec llama-server \
   --port "$PORT"
 EOF
 
-cat >"$BIN_DIR/start_bridge.sh" <<'EOF'
+  cat >"$BIN_DIR/start_bridge.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -217,7 +283,7 @@ export LOCAL_AGENT_CONFIG="${LOCAL_AGENT_CONFIG:-$GLOBAL_HOME/config.yaml}"
 exec "$GLOBAL_HOME/venv/bin/python" -m src.gemini_bridge
 EOF
 
-cat >"$BIN_DIR/start_chrome.sh" <<'EOF'
+  cat >"$BIN_DIR/start_chrome.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -254,7 +320,7 @@ echo "ERROR: Timed out waiting for Chrome CDP on port $CDP_PORT" >&2
 exit 1
 EOF
 
-cat >"$BIN_DIR/start_scheduler.sh" <<'EOF'
+  cat >"$BIN_DIR/start_scheduler.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -280,106 +346,81 @@ nohup "$GLOBAL_HOME/venv/bin/python" -m src.scheduler.worker >"$LOGS_DIR/schedul
 echo "Started scheduler worker in background (log: $LOGS_DIR/scheduler.log)."
 EOF
 
-cat >"$BIN_DIR/agy-local" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-
-# Preserves the caller's current working directory so agy works in any project!
-GLOBAL_HOME="${LOCAL_AGENT_HOME:-$HOME/.local-agent-up}"
-BIN_DIR="$GLOBAL_HOME/bin"
-LOGS_DIR="$GLOBAL_HOME/runtime/logs"
-mkdir -p "$LOGS_DIR"
-
-LLAMA_PORT="${LLAMA_PORT:-8080}"
-LLAMA_WAIT_SECONDS="${LLAMA_WAIT_SECONDS:-1800}"
-BRIDGE_PORT="${BRIDGE_PORT:-8090}"
-CDP_PORT="${CHROME_CDP_PORT:-9222}"
-AGY_BIN="${AGY_BIN:-$(command -v agy || echo "$HOME/.gemini/bin/agy")}"
-
-export LOCAL_AGENT_CONFIG="${LOCAL_AGENT_CONFIG:-$GLOBAL_HOME/config.yaml}"
-
-MODE="agy"
-if [[ "${1:-}" == "--sdk" ]]; then
-  MODE="sdk"
-  shift
+  chmod +x \
+    "$BIN_DIR/start_llama.sh" \
+    "$BIN_DIR/start_bridge.sh" \
+    "$BIN_DIR/start_chrome.sh" \
+    "$BIN_DIR/start_scheduler.sh"
 fi
 
-llama_health_code() {
-  curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://127.0.0.1:${LLAMA_PORT}/health" || echo "000"
-}
+echo "==> [4/5] Linking global commands into $LOCAL_BIN ..."
+ln -sf "$ROOT_DIR/scripts/agy-daemon" "$LOCAL_BIN/agy-daemon"
+ln -sf "$ROOT_DIR/scripts/agy-local" "$LOCAL_BIN/agy-local"
 
-echo "==> [1/3] Checking llama-server (port $LLAMA_PORT)..."
-LLAMA_CODE="$(llama_health_code)"
-if [[ "$LLAMA_CODE" == "200" ]]; then
-  echo "    llama-server already healthy."
+echo "==> [5/5] Merging MCP config and syncing global skill ..."
+PYTHON_BIN=""
+if [[ -x "$ROOT_DIR/.venv/bin/python" ]]; then
+  PYTHON_BIN="$ROOT_DIR/.venv/bin/python"
+elif command -v python3 >/dev/null 2>&1; then
+  PYTHON_BIN="$(command -v python3)"
 else
-  if [[ "$LLAMA_CODE" == "503" ]] || lsof -nP -iTCP:"${LLAMA_PORT}" -sTCP:LISTEN >/dev/null 2>&1; then
-    echo "    Existing llama-server on port $LLAMA_PORT is still downloading/loading the model (HTTP $LLAMA_CODE); waiting..."
-  else
-    echo "    Starting llama-server in background (log: $LOGS_DIR/llama.log)..."
-    nohup "$BIN_DIR/start_llama.sh" >"$LOGS_DIR/llama.log" 2>&1 &
-    echo "    Waiting for Gemma 4 E4B (Q8_0) model load (first run downloads ~8.5 GB GGUF + mmproj)..."
-  fi
-
-  MAX_ITERS=$(( (LLAMA_WAIT_SECONDS + 1) / 2 ))
-  for i in $(seq 1 "$MAX_ITERS"); do
-    LLAMA_CODE="$(llama_health_code)"
-    if [[ "$LLAMA_CODE" == "200" ]]; then
-      echo "    llama-server is READY."
-      break
-    fi
-    if (( i % 10 == 0 )); then
-      echo "    Still loading (HTTP $LLAMA_CODE, ${i}x2s)... (tail -f $LOGS_DIR/llama.log to inspect)"
-    fi
-    sleep 2
-  done
-  if [[ "$LLAMA_CODE" != "200" ]]; then
-    echo "ERROR: llama-server did not become healthy within ${LLAMA_WAIT_SECONDS}s (HTTP $LLAMA_CODE). Check $LOGS_DIR/llama.log" >&2
-    exit 1
-  fi
+  echo "ERROR: Neither $ROOT_DIR/.venv/bin/python nor python3 was found." >&2
+  exit 1
 fi
 
-echo "==> [2/3] Checking dedicated Chrome CDP (port $CDP_PORT)..."
-"$BIN_DIR/start_chrome.sh"
-"$BIN_DIR/start_scheduler.sh" >/dev/null 2>&1 || true
+MCP_CONFIG_PATH="$GEMINI_CONFIG_DIR/mcp_config.json"
+"$PYTHON_BIN" - "$MCP_CONFIG_PATH" "$LOCAL_BIN/agy-daemon" <<'PY'
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
 
-if [[ "$MODE" == "sdk" ]]; then
-  echo "==> [3/3] Launching Antigravity SDK Local Agent (LocalOpenAIAgentConfig.lightweight)..."
-  exec "$GLOBAL_HOME/venv/bin/python" -m src.agent_core "$@"
-fi
+mcp_config_path = Path(sys.argv[1])
+agy_daemon_cmd = sys.argv[2]
 
-echo "==> [3/3] Checking Gemini-to-OpenAI Bridge (port $BRIDGE_PORT)..."
-if ! curl -sf "http://127.0.0.1:${BRIDGE_PORT}/health" >/dev/null 2>&1; then
-  nohup "$BIN_DIR/start_bridge.sh" >"$LOGS_DIR/bridge.log" 2>&1 &
-  for _ in $(seq 1 20); do
-    if curl -sf "http://127.0.0.1:${BRIDGE_PORT}/health" >/dev/null 2>&1; then
-      break
-    fi
-    sleep 0.5
-  done
-fi
+data = {}
+if mcp_config_path.exists():
+    raw = mcp_config_path.read_text(encoding="utf-8").strip()
+    if raw:
+        loaded = json.loads(raw)
+        if not isinstance(loaded, dict):
+            raise SystemExit(f"ERROR: {mcp_config_path} must contain a JSON object at top level.")
+        data = loaded
 
-if [[ ! -x "$AGY_BIN" ]]; then
-  echo "WARNING: agy CLI not found; falling back to Antigravity SDK local REPL."
-  exec "$GLOBAL_HOME/venv/bin/python" -m src.agent_core "$@"
-fi
+servers = data.get("mcpServers")
+if servers is None:
+    servers = {}
+elif not isinstance(servers, dict):
+    raise SystemExit(f"ERROR: 'mcpServers' in {mcp_config_path} must be a JSON object.")
 
-export GEMINI_API_KEY="local-llama-cpp"
-export GOOGLE_GEMINI_BASE_URL="http://127.0.0.1:${BRIDGE_PORT}"
+servers["social_browser"] = {
+    "command": agy_daemon_cmd,
+    "args": ["mcp"],
+}
+data["mcpServers"] = servers
 
-echo "Launching agy cli connected to local Gemma 4 E4B (http://127.0.0.1:${BRIDGE_PORT})..."
-exec "$AGY_BIN" --settings "$GLOBAL_HOME/agy-local-settings.json" "$@"
-EOF
+mcp_config_path.parent.mkdir(parents=True, exist_ok=True)
+fd, tmp_name = tempfile.mkstemp(prefix=".mcp_config.", suffix=".tmp", dir=str(mcp_config_path.parent))
+try:
+    os.chmod(tmp_name, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, ensure_ascii=False, indent=2)
+        fh.write("\n")
+    os.replace(tmp_name, mcp_config_path)
+    os.chmod(mcp_config_path, 0o600)
+except Exception:
+    if os.path.exists(tmp_name):
+        os.unlink(tmp_name)
+    raise
+PY
 
-chmod +x "$BIN_DIR/start_llama.sh" "$BIN_DIR/start_bridge.sh" "$BIN_DIR/start_chrome.sh" "$BIN_DIR/start_scheduler.sh" "$BIN_DIR/agy-local"
-
-echo "==> [5/5] Creating symlinks & syncing global skill into $LOCAL_BIN ..."
-ln -sf "$BIN_DIR/agy-local" "$LOCAL_BIN/agy-local"
-ln -sf "$BIN_DIR/start_llama.sh" "$LOCAL_BIN/llama-local"
-mkdir -p "$HOME/.gemini/config/skills/social-browser"
-cp "$ROOT_DIR/.agents/skills/social-browser/SKILL.md" "$HOME/.gemini/config/skills/social-browser/SKILL.md"
+cp "$ROOT_DIR/.agents/skills/social-browser/SKILL.md" "$GEMINI_CONFIG_DIR/skills/social-browser/SKILL.md"
 
 echo "Global installation complete!"
+echo "  Project data : $DATA_DIR"
 echo "  Runtime home : $GLOBAL_HOME"
-echo "  Global CLI   : $LOCAL_BIN/agy-local"
-echo "  Llama server : $LOCAL_BIN/llama-local"
+echo "  Daemon CLI   : $LOCAL_BIN/agy-daemon"
+echo "  Local CLI    : $LOCAL_BIN/agy-local"
+echo "  MCP config   : $MCP_CONFIG_PATH"
+echo "  Skill file   : $GEMINI_CONFIG_DIR/skills/social-browser/SKILL.md"
