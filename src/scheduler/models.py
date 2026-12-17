@@ -56,6 +56,21 @@ class ScheduleJob(BaseModel):
     unresolved_mentions: list[str] = Field(default_factory=list)
     collaborator: str | None = None
     verification_summary: dict[str, Any] | None = None
+    photo_tag_handles: list[str] = Field(default_factory=list)
+    photo_tag_scope: str = "first"
+    batch_id: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize this scheduled job to a JSON-compatible dictionary."""
+        return self.model_dump(mode="json")
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ScheduleJob:
+        """Deserialize a ScheduleJob from a dict with backward-compatible defaults."""
+        return cls.model_validate(data)
+
+
+ScheduledPostJob = ScheduleJob
 
 
 def _get_zoneinfo(tz_name: str) -> ZoneInfo:
