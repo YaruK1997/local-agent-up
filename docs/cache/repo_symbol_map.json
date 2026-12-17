@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "updated_at": "2026-12-16T21:23:07+00:00",
+  "updated_at": "2026-12-17T02:26:50+00:00",
   "files": {
     "src/__init__.py": {
       "sha256": "sha256:e00ff234c235bc51437125151617a551cd0e57cbf2ff842591d542795494b68e",
@@ -56,13 +56,14 @@
       "symbols": []
     },
     "src/browser/cdp_controller.py": {
-      "sha256": "sha256:95a801b97b509f6630591946089210b76376ddbe9dc1d3689c83a1b3bef08303",
+      "sha256": "sha256:d6681607f04d43043d6d17b92d96065e52495986727b55ee97f6a3888c8605e6",
       "symbols": [
         {
           "kind": "class",
           "name": "ChromeCDPController",
           "methods": [
             "__init__",
+            "_resolve_cdp_url",
             "is_cdp_reachable",
             "connect",
             "close",
@@ -74,8 +75,8 @@
             "analyze_image_with_llama"
           ],
           "lines": [
-            102,
-            307
+            104,
+            327
           ],
           "doc_head": "Manages a Playwright CDP connection to an existing persistent Google Chrome instance."
         }
@@ -161,17 +162,48 @@
       ]
     },
     "src/config.py": {
-      "sha256": "sha256:970cecf45bdde8248234ffdda04b6a184a67ea68d9ae3a785232c8f8d927f925",
+      "sha256": "sha256:e53fc7b76fdfc20a55091f28766db30a36203e85338d579d5a0c67cf803bea89",
       "symbols": [
+        {
+          "kind": "function",
+          "name": "_validate_service_host",
+          "signature": "def _validate_service_host(host: str, field_name: str) -> str",
+          "lines": [
+            19,
+            32
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_validate_service_url",
+          "signature": "def _validate_service_url(url: str, field_name: str) -> str",
+          "lines": [
+            35,
+            56
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_validate_port",
+          "signature": "def _validate_port(raw_port: str, field_name: str) -> int",
+          "lines": [
+            59,
+            71
+          ],
+          "doc_head": ""
+        },
         {
           "kind": "class",
           "name": "LlamaConfig",
           "methods": [
-            "base_url"
+            "base_url",
+            "health_url"
           ],
           "lines": [
-            18,
-            34
+            74,
+            102
           ],
           "doc_head": ""
         },
@@ -180,8 +212,8 @@
           "name": "BridgeConfig",
           "methods": [],
           "lines": [
-            37,
-            57
+            105,
+            125
           ],
           "doc_head": ""
         },
@@ -190,8 +222,8 @@
           "name": "ViewportConfig",
           "methods": [],
           "lines": [
-            60,
-            62
+            128,
+            130
           ],
           "doc_head": ""
         },
@@ -203,8 +235,8 @@
             "resolved_profile_dir"
           ],
           "lines": [
-            65,
-            92
+            133,
+            160
           ],
           "doc_head": ""
         },
@@ -216,8 +248,8 @@
             "resolved_screenshots_dir"
           ],
           "lines": [
-            95,
-            113
+            163,
+            181
           ],
           "doc_head": ""
         },
@@ -230,8 +262,8 @@
             "resolved_pid_file"
           ],
           "lines": [
-            116,
-            134
+            184,
+            202
           ],
           "doc_head": ""
         },
@@ -245,8 +277,8 @@
             "resolved_known_handles_path"
           ],
           "lines": [
-            137,
-            172
+            205,
+            240
           ],
           "doc_head": ""
         },
@@ -255,8 +287,8 @@
           "name": "AppConfig",
           "methods": [],
           "lines": [
-            175,
-            181
+            243,
+            249
           ],
           "doc_head": ""
         },
@@ -265,15 +297,15 @@
           "name": "load_config",
           "signature": "def load_config(path: Path | str | None=None) -> AppConfig",
           "lines": [
-            184,
-            200
+            252,
+            317
           ],
           "doc_head": ""
         }
       ]
     },
     "src/gemini_bridge.py": {
-      "sha256": "sha256:6444b42fac5b384c8c02dda091649b36e9e8ed9b219dfa00f3a7a48b62b98a74",
+      "sha256": "sha256:50586ce59e255c01ddeb9fda7138e01dd52493a02ba5721e1d65d4b27b0dc308",
       "symbols": [
         {
           "kind": "function",
@@ -351,7 +383,7 @@
           "signature": "def create_app(cfg: AppConfig | None=None) -> FastAPI",
           "lines": [
             315,
-            495
+            504
           ],
           "doc_head": ""
         },
@@ -360,8 +392,8 @@
           "name": "main",
           "signature": "def main() -> None",
           "lines": [
-            498,
-            501
+            507,
+            510
           ],
           "doc_head": ""
         }
