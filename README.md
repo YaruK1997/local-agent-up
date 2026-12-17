@@ -1,6 +1,6 @@
 # local-agent-up
 
-輕量本地 AI Agent（**`v0.5.0` 本機原生 Apple Silicon Metal + `agy-daemon` PID 脫鉤控制面**）：以原生 **`llama.cpp`（Metal `-ngl 99`、`Gemma 4 E4B` `Q8_0` + 視覺 `mmproj`）** 為本地推論核心，透過 **`agy-daemon`** 統一管理背景服務 PID 與資源生命週期，並串接 **`agy` CLI**（或 Antigravity SDK `--sdk`）與**獨立隔離的可見本機 Chrome CDP（`127.0.0.1:9222`）**，實現零無謂彈窗的本地對話，以及 **Instagram** 安全讀取、範本與 2026 場次防錯預檢、排程與兩階段圖影上傳。
+輕量本地 AI Agent（**`v0.6.0` 本機原生 Apple Silicon Metal + `agy-daemon` PID 脫鉤控制面**）：以原生 **`llama.cpp`（Metal `-ngl 99`、`Gemma 4 E4B` `Q8_0` + 視覺 `mmproj`）** 為本地推論核心，透過 **`agy-daemon`** 統一管理背景服務 PID 與資源生命週期，並串接 **`agy` CLI**（或 Antigravity SDK `--sdk`）與**獨立隔離的可見本機 Chrome CDP（`127.0.0.1:9222`）**，實現零無謂彈窗的本地對話，以及 **Instagram** 離線 EXIF／多批次收件匣探勘、子目錄搜尋找 Coser、範本與 2026 場次防錯預檢、照片自動標記、排程與兩階段圖影上傳。
 
 > 註：舊版 `v0.4.0` Docker 容器化架構已封存於 Git Tag `cp/CP-5-20261217_031133`。
 
@@ -54,7 +54,7 @@ agy-daemon status
 
 ---
 
-## 🧩 系統拓樸 (`v0.5.0` 原生 Metal + PID 控制面)
+## 🧩 系統拓樸 (`v0.6.0` 原生 Metal + PID 控制面)
 
 ```text
 +---------------------------------------------------------------------------------+
@@ -65,7 +65,7 @@ agy-daemon status
 |       │                                                                         |
 |  ~/.gemini/config/mcp_config.json (mode 0600)                                   |
 |       └─ social_browser ---> ~/.local-agent-up/venv/bin/python                  |
-|                              -m src.mcp_social_server (9 tools, <= 320 chars)   |
+|                              -m src.mcp_social_server (10 tools, <=10, <=320c)   |
 |                                                                                 |
 |  ~/.local/bin/agy-daemon (PID 控制面: ~/.local-agent-up/runtime/*.pid)          |
 |   ├── [target: llm (預設)]                                                      |
@@ -155,7 +155,7 @@ agy-local --sdk
 - **範本識別碼（`template_id`）**：`ig_cosplay_event_v1`
 - **預設渲染設定**：`hashtag_placement: block`、`mention_mode: typeahead`、`aspect_ratio: original`
 - **必填欄位（6 項）**：`year`（4 位數西元年）、`month_abbr`（含句點英文月份縮寫，如 `Aug.`）、`day`（`1`–`31`）、`event_code`（如 `FF47`）、`day_num`（場次天數 `1`/`2`/`3`）、`coser_handle`（**不含前導 `@`**，如 `nozomi_cosp`）
-- **選填欄位（3 項）**：`extra_hashtags`（預設 `[]`，總標籤數 `<= 30`）、`collaborator`（**預設 `yaru_tsukumo`**）、`photo_tag_handle`（預設 `null`，可選標記於照片上）
+- **選填欄位（3 項）**：`extra_hashtags`（預設 `[]`，總標籤數 `<= 30`）、`collaborator`（**預設 `yaru_tsukumo`**）、`photo_tag_handle`（**預設自動對齊 `coser_handle`**，支援照片自動標記與 `manual_required` 降級回報）
 - **實際渲染輸出範例**：
   ```text
   2026 Aug. 23 FF47 Day3
@@ -201,7 +201,7 @@ agy-local --sdk
 | `agy-daemon restart [target]` | `llm` | 重新啟動指定目標或單一服務 |
 | `agy-daemon status` | — | 顯示 4 項原生服務 `RUNNING/STOPPED` 與 PID、`:8080` / `:8090` / `:9222` HTTP 健康狀態與 `schedule_queue.json` 權限 |
 | `agy-daemon logs [service] [args]` | `bridge` | 查看服務日誌（`llama` \| `bridge` \| `chrome` \| `scheduler` \| `all`；可接 `-f`、`-n 100`） |
-| `agy-daemon mcp` | — | 透過 `~/.local-agent-up/venv/bin/python -m src.mcp_social_server` 執行 9 工具 stdio MCP Server |
+| `agy-daemon mcp` | — | 透過 `~/.local-agent-up/venv/bin/python -m src.mcp_social_server` 執行 10 工具 stdio MCP Server |
 
 > 另提供 `~/.local/bin/llama-local`（連結至 `~/.local-agent-up/bin/start_llama.sh`），可直接於前景測試啟動原生 Metal `llama-server`。
 
@@ -255,5 +255,6 @@ agy-local [選項] [-- 傳給 agy 的參數...]
 - **場次日曆 × EXIF × `@帳號` 預檢（`src/social/verifier.py`、`config/events_calendar.yaml`）**：內建 **21 筆** FF / PF / CCF / CWT 場次日曆（含 2026 全年 16 場與 2024–2025 / 2027 基準場次）；預設 `verify_before_stage=True`，自動核對 `event_code` / `Day{N}` / 日期與標籤、比對照片 EXIF `DateTimeOriginal`（無 EXIF 僅軟性警示）、預檢 `@mentions` 與 `collaborator` 帳號存在性並於 `verification_report` 回傳。
 - **多語系 IG Web 支援（`en` / `zh-TW` / `ja`）**：完整適配日文 IG UI 標籤（作成／投稿／次へ／シェア／予約投稿／共同投稿者／キャプション／404 與登入偵測）及協作者邀請（失敗自動降級回報 `collaborator_status="manual_required"`）。
 - **Hashtag 正規化與 `@` Mention Typeahead**：自動補 `#`、去重、上限 `<= 30` Tags、總長 `<= 2,200` 字；`typeahead` 模式等待 `<= 1.5s` 僅點擊精確匹配帳號（上限 `<= 20` Mentions）。
-- **直連本機 venv 的 9 工具 MCP 預算**：`~/.gemini/config/mcp_config.json`（強制 `0600` 權限）直連 `~/.local-agent-up/venv/bin/python -m src.mcp_social_server`，維持精簡 **9 個** `social_browser` 工具（單工具描述皆 `<= 320` 字元），專為輕量 4B 本地模型最佳化。
+- **`v0.6.0` 離線 EXIF／多批次探勘、子目錄搜 Coser 與照片自動標記**：新增唯讀工具 `social_inspect_media`（零 Chrome 啟動讀取 GPS 脫敏 EXIF、反查場次日曆、探索 `<subdir>/<grandchild>` 逐批佇列與 `1~10` 張輪播檢查）；`social_read(target="inbox_search:<subdir>")` 整合 `known_handles.yaml` 與 IG 搜尋提供 Top-5 候選交由 `/grill-me` 確認；`social_stage_post` 支援 `photo_tag_handles` 與 `photo_tag_scope`（`first` / `all`）自動標記照片（失敗降級回報 `photo_tag_status="manual_required"`）。
+- **直連本機 venv 的 10 工具 MCP 預算**：`~/.gemini/config/mcp_config.json`（強制 `0600` 權限）直連 `~/.local-agent-up/venv/bin/python -m src.mcp_social_server`，新增 `social_inspect_media` 後維持精簡 **10 個** `social_browser` 工具（嚴守 `<= 10` 預算、單工具描述皆 `<= 320` 字元），專為輕量 4B 本地模型最佳化。
 - **兩階段人工核可與個人瀏覽器隔離**：`social_stage_post` 僅填寫並截圖回傳單次 `confirm_token`；必須人類明確同意後呼叫 `social_publish_staged(confirm_token)` 才會發佈或核准排程。專用 Chrome 與 `schedule_queue.json`（`0600` + `fcntl.flock` + 原子寫入）完全隔離於 `~/.local-agent-up/`，不外露網路埠號（全綁定 `127.0.0.1`）。
