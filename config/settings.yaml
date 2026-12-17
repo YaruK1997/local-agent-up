@@ -77,6 +77,11 @@ social:
     - ".mp4"
     - ".mov"
   max_media_size_mb: 100
+  max_carousel_items: 10
+  max_photo_tags: 20
+  max_inbox_depth: 2
+  auto_search_coser: true
+  default_photo_tag_scope: "first"
   # Require human approval token before clicking the final Share/Publish button
   publish_approval_required: true
   # Human-like jitter delay (seconds) between UI actions to reduce rate-limit risk
