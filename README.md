@@ -82,8 +82,8 @@ agy-daemon status
           ├── chrome-profile/ 專用 Chrome Cookie 與 IG 登入態（與個人瀏覽器完全隔離）
           ├── media_inbox/    允許上傳的圖影白名單收件匣
           ├── runtime/        {llama,bridge,chrome,scheduler}.pid、logs/、screenshots/、schedule_queue.json (0600)
-          ├── templates/      ig_cosplay_event_caption.yaml 等文案範本
-          ├── config/         events_calendar.yaml (2026 FF/PF/CCF/CWT 共 21 場次)
+          ├── templates/      ig_cosplay_event_caption.yaml (template_id: ig_cosplay_event_v1) 等文案範本
+          ├── config/         events_calendar.yaml (共 21 筆 FF/PF/CCF/CWT 場次，含 2026 全年 16 場)
           └── config.yaml / agy-local-settings.json
 ```
 
@@ -140,20 +140,37 @@ agy-local --sdk
         │
         ▼ (已登入)
   [Step 2] social_stage_post(...)
-        │   ├─ 範本 SSOT：ig_cosplay_event_v1 自動同步 #ff47 與檢查真實曆法日期
-        │   ├─ 2026 場次防錯：核對 events_calendar.yaml (FF/PF/CCF/CWT 共 21 場次)
+        │   ├─ 範本 SSOT：templates/ig_cosplay_event_caption.yaml (ig_cosplay_event_v1)
+        │   │             自動衍生 #cosplay #{event_code_lower} #コスプレ 與預設協作者 yaru_tsukumo
+        │   ├─ 場次日曆防錯：核對 events_calendar.yaml (共 21 筆 FF/PF/CCF/CWT 場次，含 2026 全年 16 場)
         │   ├─ EXIF & @帳號預檢：比對拍攝日與場次日、檢查 @mentions / collaborator 存在性
         │   └─ 產出 verification_report + 預覽截圖 + 單次 confirm_token（絕不自動發文）
         ▼ (人類親眼檢視確認)
   [Step 3] social_publish_staged(confirm_token) ──► 真正點擊「分享 / Schedule」
 ```
 
+#### 內建 IG 發文範本對照（`templates/ig_cosplay_event_caption.yaml`）
+- **範本檔路徑**：`templates/ig_cosplay_event_caption.yaml`（全域同步至 `~/.local-agent-up/templates/ig_cosplay_event_caption.yaml`）
+- **標準發文 Prompt 範本**：`templates/ig_cosplay_event_post_prompt.md`（內建自動查找 EXIF／場次表 ＋ 缺漏變數 `/grill-me` 釐清 ＋ 預設 `ig_native` 排程範本）
+- **範本識別碼（`template_id`）**：`ig_cosplay_event_v1`
+- **預設渲染設定**：`hashtag_placement: block`、`mention_mode: typeahead`、`aspect_ratio: original`
+- **必填欄位（6 項）**：`year`（4 位數西元年）、`month_abbr`（含句點英文月份縮寫，如 `Aug.`）、`day`（`1`–`31`）、`event_code`（如 `FF47`）、`day_num`（場次天數 `1`/`2`/`3`）、`coser_handle`（**不含前導 `@`**，如 `nozomi_cosp`）
+- **選填欄位（3 項）**：`extra_hashtags`（預設 `[]`，總標籤數 `<= 30`）、`collaborator`（**預設 `yaru_tsukumo`**）、`photo_tag_handle`（預設 `null`，可選標記於照片上）
+- **實際渲染輸出範例**：
+  ```text
+  2026 Aug. 23 FF47 Day3
+
+  In Frame: @nozomi_cosp
+
+  #cosplay #ff47 #コスプレ
+  ```
+
 1. **將要發佈的照片／影片放入全域收件匣**：
    ```bash
    cp ~/Desktop/cosplay_ff47.jpg ~/.local-agent-up/media_inbox/
    ```
 2. **呼叫 Agent 執行範本與預檢暫存**：
-   > 「用 `ig_cosplay_event_v1` 範本幫我準備發文，圖片是 `cosplay_ff47.jpg`，活動資訊 `2026 Aug. 23 FF47 Day3`，coser 是 `@nozomi_cosp`，幫我先暫存預覽並檢查 EXIF 與帳號是否存在。」
+   > 「用 `templates/ig_cosplay_event_caption.yaml`（`ig_cosplay_event_v1`）幫我準備發文，圖片是 `cosplay_ff47.jpg`，活動資訊 `2026 Aug. 23 FF47 Day3`，`coser_handle` 是 `nozomi_cosp`（維持預設協作者 `yaru_tsukumo`），幫我先暫存預覽並檢查 EXIF 與帳號是否存在。」
 3. **人工核可最後一步**：
    - Agent 呼叫 `social_stage_post` 後，會回傳**預檢報告**（`verification_report`）、**截圖路徑**（位於 `~/.local-agent-up/runtime/screenshots/`）與一次性的 **`confirm_token`**。
    - 確認無誤後回覆「**確認發佈**」，Agent 才會呼叫 `social_publish_staged(confirm_token)`。
@@ -234,8 +251,8 @@ agy-local [選項] [-- 傳給 agy 的參數...]
 
 ## ✨ 核心功能與安全護欄
 
-- **文案範本引擎與 SSOT（`templates/ig_cosplay_event_caption.yaml`、`src/social/template_engine.py`）**：`social_stage_post` 支援 `template_id`（如 `ig_cosplay_event_v1`）與 `template_vars`，從 `event_code`（如 `FF47`）單一來源衍生 `#ff47`，驗證真實曆法日期（擋下 `Feb. 30`）與零殘留 `{placeholder}`。
-- **2026 場次日曆 × EXIF × `@帳號` 預檢（`src/social/verifier.py`、`config/events_calendar.yaml`）**：內建 **21 筆** 2026 FF / PF / CCF / CWT 等場次日曆；預設 `verify_before_stage=True`，自動核對 `event_code` / `Day{N}` / 日期與標籤、比對照片 EXIF `DateTimeOriginal`（無 EXIF 僅軟性警示）、預檢 `@mentions` 與 `collaborator` 帳號存在性並於 `verification_report` 回傳。
+- **文案範本引擎與 SSOT（`templates/ig_cosplay_event_caption.yaml`、`src/social/template_engine.py`）**：`social_stage_post` 支援 `template_id`（預設 `ig_cosplay_event_v1`）與 `template_vars`（6 必填欄位 + 3 選填欄位，含預設協作者 `yaru_tsukumo`、`aspect_ratio: original`），從 `event_code`（如 `FF47`）單一來源衍生 `#cosplay #{event_code_lower} #コスプレ`，驗證真實曆法日期（擋下 `Feb. 30`）與零殘留 `{placeholder}`。
+- **場次日曆 × EXIF × `@帳號` 預檢（`src/social/verifier.py`、`config/events_calendar.yaml`）**：內建 **21 筆** FF / PF / CCF / CWT 場次日曆（含 2026 全年 16 場與 2024–2025 / 2027 基準場次）；預設 `verify_before_stage=True`，自動核對 `event_code` / `Day{N}` / 日期與標籤、比對照片 EXIF `DateTimeOriginal`（無 EXIF 僅軟性警示）、預檢 `@mentions` 與 `collaborator` 帳號存在性並於 `verification_report` 回傳。
 - **多語系 IG Web 支援（`en` / `zh-TW` / `ja`）**：完整適配日文 IG UI 標籤（作成／投稿／次へ／シェア／予約投稿／共同投稿者／キャプション／404 與登入偵測）及協作者邀請（失敗自動降級回報 `collaborator_status="manual_required"`）。
 - **Hashtag 正規化與 `@` Mention Typeahead**：自動補 `#`、去重、上限 `<= 30` Tags、總長 `<= 2,200` 字；`typeahead` 模式等待 `<= 1.5s` 僅點擊精確匹配帳號（上限 `<= 20` Mentions）。
 - **直連本機 venv 的 9 工具 MCP 預算**：`~/.gemini/config/mcp_config.json`（強制 `0600` 權限）直連 `~/.local-agent-up/venv/bin/python -m src.mcp_social_server`，維持精簡 **9 個** `social_browser` 工具（單工具描述皆 `<= 320` 字元），專為輕量 4B 本地模型最佳化。

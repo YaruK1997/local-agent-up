@@ -8,16 +8,113 @@
 
 | 版本 | 規劃主題 | 狀態 | 備註 / 恢復點 |
 | :--- | :--- | :--- | :--- |
-| **`v0.5.0`** | **回歸本機原生 Metal 與 `agy-daemon` PID 脫鉤控制面** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（移除根目錄 Docker 檔案、釋放 ~10.4GB、驗證 3x Metal Healthcheck 與 3x 本機 venv 9 工具 MCP 交握） |
+| **`v0.6.0`** | **EXIF/媒體檢視 MCP 工具（`social_inspect_media`）、`media_inbox` 子目錄找 Coser、孫目錄多批次佇列暨照片自動標記** | **`PLANNED`（下一目標）** | 新增第 10 個離線唯讀 MCP 工具 `social_inspect_media`（讀 EXIF + 脫敏 GPS + 反查場次 + 掃描子/孫目錄批次）、預設子目錄 IG 搜尋找 Coser、預設照片自動標記、10 張輪播上限（總工具數 `10 <= 10`） |
+| **`v0.5.0`** | **回歸本機原生 Metal 與 `agy-daemon` PID 脫鉤控制面** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（`cp/CP-5-20261217_093004`；移除根目錄 Docker 檔案、釋放 ~10.4GB、驗證 3x Metal Healthcheck 與 3x 本機 venv 9 工具 MCP 交握） |
 | **`v0.4.0`** | 全容器化與 `agy-daemon` 控制面整合 | `COMPLETED (Archived in Git)` | 已於 `auto/dev` 通過 Stage 1~5（`cp/CP-5-20261217_031133`）；因 macOS Docker VM 缺乏 Metal 加速而於 `v0.5.0` 轉回本機原生 |
 | **`v0.3.1`** | `agy-local` 與背景守護程式脫鉤 Hotfix | `INTEGRATED -> v0.5.0` | 原生 Shell PID 脫鉤設計正式於 `v0.5.0` 完整落地 |
 | **`v0.3.0`** | IG 文案範本引擎、場次/EXIF/`@帳號`防錯校驗暨日文介面 | `COMPLETED` | 已通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（`cp/CP-5-20261216_105505`） |
 | **`v0.2.0`** | IG 排程發文、Hashtag 正規化與內文 `@` 標註 | `COMPLETED` | 已通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（`cp/CP-5-20261216_012442`） |
 
 ```text
-  [v0.2.0] ──► [v0.3.0] ──► [v0.4.0 (Docker, Archived)] ──► [v0.5.0 COMPLETED (Native Metal + agy-daemon)]
-   排程/9工具   範本/EXIF     容器化基線 (cp/CP-5保留)         回歸本機 Metal + PID 控制面 + 零彈窗
+  [v0.2.0] ──► [v0.3.0] ──► [v0.4.0 (Docker, Archived)] ──► [v0.5.0 COMPLETED] ──► [v0.6.0 PLANNED]
+   排程/9工具   範本/EXIF     容器化基線 (cp/CP-5保留)         原生Metal+PID控制面   照片自動標記+原生輪播強化
 ```
+
+---
+
+## `[v0.6.0]` EXIF/媒體檢視 MCP 工具（`social_inspect_media`）、子目錄找 Coser、孫目錄多批次佇列暨照片自動標記規劃（Planned — Next Target）
+
+本節為 `local-agent-up` **`v0.6.0`** 規劃基準：針對 [`templates/ig_cosplay_event_caption.yaml`](file:///Users/yaru/Desktop/side-project/local-agent-up/templates/ig_cosplay_event_caption.yaml) 補齊四大實戰能力——(1) **新增第 10 個本機唯讀 MCP 工具 `social_inspect_media`（免開 Chrome 毫秒讀取圖片 EXIF、解析拍攝日期／相機鏡頭／解析度、自動脫敏 GPS、反查 `events_calendar.yaml` 場次並掃描 `<子目錄>/<孫目錄>` 批次佇列）**、(2) **以 `media_inbox/<子目錄名稱>` 預設自動執行 IG 搜尋查找候選 Coser 人選**（搭配 `/grill-me` 人工確認，絕不盲猜誤標）、(3) **`photo_tag_handle` 照片內人像自動標記**、(4) **多張照片原生輪播（Carousel）10 張上限與直橫比例防錯**，嚴格守住 Gemma 4 E4B **`10 <= 10` 工具上限（單描述 `<= 320` 字）** 與 **`social_stage_post` ➔ 人類核可 ➔ `social_publish_staged(confirm_token)`** 兩階段紅線。
+
+### 1. EXIF MCP × 子目錄找人 × 孫目錄多批次 × 照片自動標記控制流圖 (ASCII)
+
+```text
+  ~/.local-agent-up/media_inbox/<子目錄 (Coser)>/   (例: FF47_D3_nozomi/ 或 希美/)
+        │  ├─ 無孫目錄 ──► 單一批次貼文 (該子目錄內 1~10 張圖)
+        │  └─ 有孫目錄 ──► 每個 <孫目錄> 判定為獨立貼文批次，依字典序進入批次佇列逐批處理
+        │                  例: <子目錄>/set1_角色A/ (Batch #1) ➔ <子目錄>/set2_角色B/ (Batch #2)
+        │
+        ▼  [0] 本機離線 MCP 工具: social_inspect_media(target_path=None, include_camera_exif=True)
+        │       ├─ 免開 Chrome！透過 Pillow 讀取每張圖 EXIF (DateTimeOriginal / 相機鏡頭 / 解析度 / 比例)
+        │       ├─ 隱私保護：預設自動剝離 GPSInfo 經緯度，防私密座標外洩
+        │       ├─ 自動反查 config/events_calendar.yaml ➔ 產出 year/month_abbr/day/event_code/day_num
+        │       └─ 產出多批次佇列 (Batch #1, #2...)、直橫混圖警示與建議搜尋詞 coser_search_query
+        │
+        ▼  [1] 子目錄名稱 IG 搜尋候選 Coser (預設自動執行: social_read target="inbox_search:<子目錄>")
+        │       ├─ 先查 config/known_handles.yaml 快取 + 再走 IG Web 搜尋欄 (EN/ZH/JA)
+        │       └─ 回傳 Top-5 候選 (@handle / 顯示名稱 / 簡介) ──► /grill-me 交由人類擇定 coser_handle
+        │
+        ▼  [2] 逐批佇列處理 (Batch #1 ➔ Batch #2 ➔ ...)
+        │       ├─ MediaGuard 驗證該批 1 <= N <= 10 張（嚴防 .. / symlink 逃逸，最大深度 2 層）
+        │       ├─ 範本渲染 (ig_cosplay_event_v1) + 預設照片自動標記 (photo_tag_handle=coser_handle)
+        │       └─ 該批獨立產出預覽截圖 + verification_report + 專屬 confirm_token ──► 人類逐批核可後才 publish
+```
+
+### 2. 功能需求 (`FR-01` ~ `FR-06`)
+
+- **`FR-00` EXIF 讀取模組與第 10 個唯讀 MCP 工具 `social_inspect_media` (`src/social/exif_reader.py`, `src/mcp_social_server.py`)**：
+  - **獨立 EXIF 讀取引擎（`src/social/exif_reader.py`）**：
+    - 透過 `Pillow` 讀取 `media_inbox/` 內指定單檔、目錄或全部收件匣圖片之結構化中繼資料：
+      - 拍攝時間：`datetime_original`（優先 `DateTimeOriginal` ➔ `DateTimeDigitized` ➔ `DateTime`），自動解析為 `year`、`month_abbr`（含句點）、`day` 與 `exif_status`（`"ok"` | `"missing"` | `"corrupted"`）。
+      - 影像幾何：`width`、`height`、`aspect_ratio`、`orientation`（`"portrait"` | `"landscape"` | `"square"`，已考量 EXIF `Orientation` 旋轉標籤）。
+      - 相機拍攝資訊（選配 `include_camera_exif=True`）：`camera_make`、`camera_model`、`lens_model`、`focal_length`、`f_number`、`exposure_time`、`iso`。
+      - **隱私防洩漏紅線**：強制**預設剔除 `GPSInfo`（經緯度座標）**，回傳 `gps_stripped: true`，絕不將私密拍攝地點座標洩漏至 LLM 上下文或貼文文案。
+    - 整合 `config/events_calendar.yaml` 自動反查，回傳 `matched_event`（`event_code`、`day_num`、`event_name`、`calendar_status`）。
+  - **MCP 工具介面設計（`social_inspect_media`，第 10 個工具，總數 `10 <= 10`，描述 `<= 320` 字）**：
+    - 簽名：`social_inspect_media(path: str | None = None, include_camera_exif: bool = True) -> str`（JSON 字串）。
+    - 行為：純本機唯讀、**不需啟動 Chrome CDP**、嚴格經 `MediaGuard` 驗證路徑限於 `media_inbox/` 內（阻擋 `..` 與 symlink 逃逸）。
+    - 傳入 `path=None` 或目錄時，同步呼叫 `inbox_discovery` 回傳完整 `<子目錄>` ➔ `<孫目錄>` 批次佇列、每張圖 EXIF、直橫比例警示與建議 Coser 搜尋詞；傳入單一檔名時回傳該圖詳細 EXIF 與場次反查結果。
+
+- **`FR-01` 照片人像自動標記 — 預設啟用 (`src/platforms/instagram.py`, `src/platforms/base.py`)**：
+  - `stage_post(...)` 新增選填參數 `photo_tag_handles: list[str] | None = None`（**預設啟用**：於 `ig_cosplay_event_v1` 範本發文流程中，若未顯式傳入 `photo_tag_handles=[]` 關閉，預設自動帶入已確認之 `coser_handle` 進行照片標記）與 `photo_tag_scope: "first" | "all" = "first"`（輪播預設標記第 1 張，可選切換輪播箭頭標記全部）。
+  - 於 IG Web 發文 Modal 的「撰寫說明文字（Caption & Details）」畫面左側預覽圖點擊安全標記座標（預設圖片中心 `(50%, 50%)` 避開邊緣與輪播左右箭頭），支援 **EN / ZH-TW / JA** 三語系搜尋框（「Search / 搜尋 / 検索」），僅在**大小寫無關精確匹配** `@handle` 時點擊綁定；若搜尋逾時（`<= 2.0s`）或無精確匹配則按 `Escape` 收合並於結果回報 `photo_tag_status="manual_required"` 與詳細原因，絕不靜默失敗或誤標他人。
+- **`FR-02` IG 原生多圖輪播（Carousel）防錯檢核 (`src/browser/guards.py`, `src/social/verifier.py`)**：
+  - `MediaGuard.validate_media_paths()` 加入可組態單篇媒體上限（預設 `max_carousel_items = 10`），超過 10 張明確拋出 `GuardError`。
+  - `src/social/verifier.py` 透過 `Pillow` 讀取全部圖片尺寸，若多圖輪播同時混用直式與橫式（或長寬比差異超過閾值），於 `verification_report` 寫入 `carousel_aspect_warning` 提醒人類檢視首張 `original` 統一裁切效果；同時支援對 `photo_tag_handles` 執行帳號存在性預檢。
+- **`FR-03` 範本引擎銜接與 MCP 10 工具預算控制 (`src/social/template_engine.py`, `src/mcp_social_server.py`)**：
+  - `RenderedCaption` 輸出結構補齊 `photo_tag_handle: str | None`（讀取自 `template_vars` 或範本預設值），並經 `validate_and_normalize_mention` 驗證格式。
+  - 加上 `FR-00` 新增之 `social_inspect_media` 後，嚴格控制總工具數為 **`10 <= 10`**（絕不超過 10 個工具，單工具描述 `<= 320` 字元）；`social_stage_post` 支援由範本自動帶入 `photo_tag_handle`（或由呼叫端顯式覆寫），並於回傳結構附上 `photo_tag_status`、`tagged_handles` 與 `carousel_aspect_warning`。
+- **`FR-04` 以 `media_inbox` 下一層子目錄名稱執行 IG 搜尋查找候選 Coser — 預設啟用 (`src/social/inbox_discovery.py`, `src/platforms/instagram.py`, `src/mcp_social_server.py`)**：
+  - **預設自動執行策略**：每當偵測到待發照片位於 `media_inbox/<子目錄名稱>/` 且使用者尚未顯式指定 `coser_handle` 時，**預設自動執行**子目錄名稱解析與 IG 搜尋候選 Coser（若照片直接置於 `media_inbox/` 根目錄則略過搜尋改以 `/grill-me` 詢問；支援 `auto_search_coser: true` 預設組態開關）。
+  - **子目錄掃描與查詢詞萃取（`src/social/inbox_discovery.py`）**：安全列舉 `media_inbox/` 下一層子目錄（僅一層、經 `MediaGuard` 阻擋 symlink 逃逸與 `..` 路徑穿越）；從子目錄名稱（如 `nozomi_cosp`、`FF47_D3_希美`、`20260823_FF47_nozomi`）自動剝離日期（`YYYYMMDD`/`YYYY-MM-DD`）與場次代號（`FF47`/`CWT73`/`Day3`/`D3`，並同步回傳推導的 `event_hint`/`day_hint`），保留核心 Coser 名稱作為搜尋關鍵字 `query`；若存在 `config/known_handles.yaml`，優先比對別名／角色並將命中項置頂。
+  - **孫目錄多批次貼文佇列偵測（`src/social/inbox_discovery.py`）**：
+    - 掃描 `media_inbox/<子目錄>/` 時，若偵測到其下存在**孫目錄（`<子目錄>/<孫目錄>/`）**，自動將每個含合法圖影之孫目錄判定為**獨立貼文批次（`PostBatch`）**並依字典序排入批次佇列（若子目錄根層同時有散落圖檔，亦獨立編為首筆批次避免遺漏）。
+    - 同一個 `<子目錄>` 下所有孫目錄共享已由人類確認的 `coser_handle`，但**每個批次各自擁有獨立的 `media_paths`（`1~10` 張）、EXIF／場次日期反查、孫目錄名稱衍生之可選 `extra_hashtags` 提示、獨立排程時間（`schedule_at`）與獨立 `confirm_token`**；逐批暫存、逐批由人類核可，絕不整批跳過確認直接發佈。
+    - 最大支援目錄深度為 2 層（`media_inbox/<子目錄>/<孫目錄>`），更深層（曾孫目錄）安全忽略並於掃描報告附警示；嚴格防範 symlink 與 `..` 逃逸。
+  - **IG Web 搜尋候選帳號（`InstagramWebAdapter.search_accounts(query, limit=5)`）**：透過可見專用 Chrome CDP 開啟 IG 搜尋面板（支援 EN / ZH-TW / JA「Search / 搜尋 / 検索」），輸入 `query` 並於 `<= 4.0s` 擷取前 `limit`（預設 `5`、上限 `10`）筆候選帳號（含 `handle`、`display_name`、`subtitle`、`source`、`match_score`）；遇 `login_required` / 2FA 立即暫停交由人工處理。
+  - **工具預算整合（`10 <= 10`）**：擴充既有 `social_read(target=..., limit=...)` 支援 `target="search:<query>"` 與 `target="inbox_search:<subdir_name>"`（搭配 `FR-00` 的 `social_inspect_media`，總工具數精準維持 **`10 <= 10`**，單工具描述皆 `<= 320` 字）。**嚴禁自動猜選單一帳號直接發文**——一律回傳候選清單由人類（或透過 `/grill-me`）親自點選確認 `coser_handle`。
+- **`FR-05` 文件與測試同步 (`.agents/skills/social-browser/SKILL.md`, `templates/ig_cosplay_event_post_prompt.md`, `README.md`, `tests/`)**：
+  - 更新 `SKILL.md`、`templates/ig_cosplay_event_post_prompt.md` 與 `README.md` 補上 `media_inbox/<子目錄>` IG 搜尋找 Coser、照片自動標記、輪播 10 張上限與 `ig_native` 範本發文 SOP。
+  - 新增離線確定性單元測試（Mock Playwright DOM 驗證子目錄詞彙萃取、symlink/路徑穿越阻擋、EN/ZH/JA 搜尋候選與照片標記成功／無精確匹配降級 `manual_required`、輪播超過 10 張擋下、直橫混圖軟性告警與 `confirm_token` 安全門鎖）。
+
+### 3. 七大類邊界條件 (`EC-01` ~ `EC-18`)
+
+1. **空值／缺失**：`EC-01` 未提供 `photo_tag_handle`（或顯式停用）時跳過照片標記；`EC-02` `media_paths` 為空陣列或孫目錄內無合法圖影檔時跳過空批次並於佇列摘要標記 `empty_batch_skipped`（全空則拋 `GuardError`）。
+2. **極大值／溢位**：`EC-03` 任一批次 `media_paths` 超過 `10` 張時立即拋出 `GuardError`；`EC-04` 單張照片標記人數超過 IG 上限（`20` 人）時拋出 `GuardError`，`search` 查詢 `limit` 上限夾制於 `10`；`EC-17` 超過 2 層深度（曾孫目錄）不遞迴掃描並於報告輸出 `max_depth_exceeded_warning`。
+3. **非法格式**：`EC-05` `photo_tag_handle` 不符 IG handle 規則（含非法字元、`..`、結尾 `.`）時於 staging 前拋 `GuardError`；`EC-06` `photo_tag_scope` 非 `first` / `all` 或 `inbox_search:<subdir>` / 孫目錄含路徑穿越（`..`、symlink 指向 `media_inbox` 外）拋 `GuardError`。
+4. **逾時／斷線**：`EC-07` 點擊預覽圖後標記搜尋框逾時（`> 2.0s`）或無精確匹配時按 `Escape` 收合，回報 `photo_tag_status="manual_required"`；`EC-08` `verify_before_stage` 查詢 `photo_tag_handle` 或 `search_accounts` 逾時（`> 4.0s`）時標記 `timeout_unverified` / `search_status="timeout"`，不假報成功。
+5. **資料遺失／損毀**：`EC-09` 輪播中任一圖片損毀無法讀取尺寸時記錄軟性告警不崩潰；`EC-10` 輪播圖片混用直式與橫式時於 `verification_report` 明確列出 `carousel_aspect_warning`；`EC-15` 子目錄名稱剝離日期與場次後為空字串（如目錄僅命名 `FF47_Day3`）時回報 `search_status="empty_query"` 提示透過 `/grill-me` 手動輸入 Coser 名稱。
+6. **併發／冪等**：`EC-11` 重複傳入相同 `photo_tag_handle`（大小寫不同）自動去重僅標記一次；`EC-12` `local_queue` 排程存檔保留 `photo_tag_handles`、`photo_tag_scope` 與批次識別 `batch_id`（維持 `0600` + `flock`）；`EC-18` 多批次佇列中單一批次失敗或被人類略過時，不污染其餘批次狀態且可繼續處理下一批次。
+7. **權限／風控**：`EC-13` 遇目標帳號設定「不允許他人標記」或介面無標記按鈕時安全降級回報 `photo_tag_status="manual_required"`，絕不硬點誤觸發布；`EC-14` 嚴格維持 **`10 <= 10`** 工具（單描述 `<= 320` 字）與每一批次皆獨立執行 `social_stage_post` ➔ 人類核可 ➔ `social_publish_staged(confirm_token)` 兩階段門鎖；`EC-16` IG 搜尋候選帳號結果僅供人類於 `/grill-me` 確認選擇，嚴禁自動盲選第 1 筆即呼叫發文，且搜尋遇 `login_required`/2FA 立即暫停交由人類於可見 Chrome 處理；`EC-19` `social_inspect_media` 強制預設剝離圖片 `GPSInfo`（絕不外洩拍攝經緯度）且阻擋任何指向 `media_inbox/` 以外之路徑或 symlink。
+
+### 4. 非功能需求 (`NFR-01` ~ `NFR-05`)
+
+- `NFR-01`：MCP 總工具數維持 **`10 <= 10`**（新增 `social_inspect_media`），單工具描述 **`<= 320`** 字元。
+- `NFR-02`：單次照片標記互動耗時 `<= 3.0s`，失敗皆優雅降級且不阻塞預覽截圖產出。
+- `NFR-03`：全專案行覆蓋率 `>= 80%`、核心模組（`src/social/`, `src/scheduler/`, `src/browser/guards.py`）`>= 90%`、全數 14 項邊界條件對應率 `100%`。
+- `NFR-04`：EN / ZH-TW / JA 三語系 IG Web 標記介面皆有離線確定性測試，Stage 3B R3 雙跑 0 Flaky。
+- `NFR-05`：Stage 4 資安掃描 `0` Secrets / `0` Critical-High-Medium 弱點、100% 向後相容既有測試套件。
+
+### 5. 建議階段 2 平行 Worktree DAG (`T-601` ~ `T-606`)
+
+| Task ID | Batch | Role | Allowed Paths (嚴格互斥) | 核心職責 |
+| :--- | :--- | :--- | :--- | :--- |
+| **`T-601`** | Batch 1 | `W3_CODER` | `src/browser/guards.py`, `src/config.py`, `config/settings.yaml` | 新增 `max_carousel_items=10` 檢核與 `MediaGuard` 輪播張數保護 |
+| **`T-602`** | Batch 1 | `W3_CODER` | `src/social/exif_reader.py`, `src/social/inbox_discovery.py`, `src/social/template_engine.py`, `src/social/verifier.py` | 實作獨立 EXIF 讀取引擎（含 GPS 脫敏與場次反查）、`<subdir>/<grandchild>` 多批次佇列掃描、輪播比例檢查與 `RenderedCaption.photo_tag_handle` |
+| **`T-603`** | Batch 2 | `W3_CODER` | `src/platforms/base.py`, `src/platforms/instagram.py` | 實作 EN/ZH/JA 照片人像自動標記（`first`/`all` + `manual_required` 降級）與 `search_accounts(query, limit)` IG 搜尋候選帳號 |
+| **`T-604`** | Batch 2 | `W3_CODER` | `src/scheduler/models.py`, `src/scheduler/worker.py`, `src/mcp_social_server.py` | 註冊第 10 個離線唯讀 MCP 工具 `social_inspect_media`、擴充 `social_read` 支援 `search:` / `inbox_search:`、串接 `photo_tag_handles`，維持 `10 <= 10` 工具與 `<= 320` 字預算 |
+| **`T-605`** | Batch 3 | `W3_CODER` | `.agents/skills/social-browser/SKILL.md`, `templates/ig_cosplay_event_post_prompt.md`, `README.md`, `docs/06_deployment_guide.md` | 更新子目錄找 Coser、照片自動標記與多圖輪播操作文件 |
+| **`T-606`** | Gate 2 | `W4_REVIEWER_TESTER` | `docs/02_auto_review.md`, `.scratch/review/stage2_gate_result.json` | 乾淨上下文執行 `prepare-review --stage 2` 自動對齊審查（0 Critical / 0 Important ➔ `CP-2`） |
 
 ---
 
