@@ -39,6 +39,9 @@ screenshots/
 media_inbox/*
 !media_inbox/.gitkeep
 
+# --- Docker Compose Persistent Data ---
+data/
+
 # --- Secrets & Machine-Specific Configs ---
 .env
 .env.*
