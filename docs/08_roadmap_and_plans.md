@@ -8,7 +8,7 @@
 
 | 版本 | 規劃主題 | 狀態 | 備註 / 恢復點 |
 | :--- | :--- | :--- | :--- |
-| **`v0.6.1`** | **取消全域安裝、收斂為專案內自包含範圍暨 `social_inspect_media` 權限白名單修復** | **`PLANNED`（下一目標）** | 移除 `~/.local-agent-up/` 與 `~/.local/bin/` 全域安裝依賴，統一以專案目錄（`.venv/`、`media_inbox/`、`.runtime/`、`chrome-profile/`、`config/settings.yaml`）為單一執行邊界，並於 `agy-local-settings.json` `permissions.allow` 補齊 `mcp(social_browser/social_inspect_media)` |
+| **`v0.6.1`** | **取消全域安裝收斂專案邊界、`gemini_bridge` MCP ServerName 防呆與 `social_inspect_media` 權限白名單修復** | **`PLANNED`（下一目標）** | 移除 `~/.local-agent-up/` 與 `~/.local/bin/` 全域安裝依賴，統一以專案目錄為單一執行邊界；修復 `gemini_bridge.py` 截斷 `<mcp_servers>` 導致 Gemma 4 誤填 `social_tools` 問題（保留 `<mcp_servers>` + `ServerName="social_browser"` 正規化）；補齊 `permissions.allow` 含 `social_inspect_media` |
 | **`v0.6.0`** | **EXIF/媒體檢視 MCP 工具（`social_inspect_media`）、`media_inbox` 子目錄找 Coser、孫目錄多批次佇列暨照片自動標記** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（`cp/CP-5-20261217_130745`；新增第 10 工具 `social_inspect_media` 含 GPS 脫敏、子目錄 IG 搜尋找 Coser、孫目錄多批次佇列、預設照片自動標記與 10 張輪播檢核） |
 | **`v0.5.0`** | **回歸本機原生 Metal 與 `agy-daemon` PID 脫鉤控制面** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（`cp/CP-5-20261217_093004`；移除根目錄 Docker 檔案、釋放 ~10.4GB、驗證 3x Metal Healthcheck 與 3x 本機 venv 9 工具 MCP 交握） |
 | **`v0.4.0`** | 全容器化與 `agy-daemon` 控制面整合 | `COMPLETED (Archived in Git)` | 已於 `auto/dev` 通過 Stage 1~5（`cp/CP-5-20261217_031133`）；因 macOS Docker VM 缺乏 Metal 加速而於 `v0.5.0` 轉回本機原生 |
@@ -23,9 +23,9 @@
 
 ---
 
-## `[v0.6.1]` 取消全域安裝、收斂為專案內自包含範圍暨 `social_inspect_media` 權限白名單修復規劃（Planned — Next Target）
+## `[v0.6.1]` 取消全域安裝收斂專案邊界、`gemini_bridge` MCP ServerName 防呆與 `social_inspect_media` 權限白名單修復規劃（Planned — Next Target）
 
-本節為 `local-agent-up` **`v0.6.1`** 規劃基準：針對實機操作 `v0.6.0` 時發現之兩大痛點——(1) 全域安裝 `~/.local-agent-up/` 與專案目錄 `./media_inbox/` 雙軌並存導致 `MediaGuard` 跨目錄權限衝突與多處複製維護、(2) `agy-local-settings.json` 的 `permissions.allow` 漏列 `mcp(social_browser/social_inspect_media)` 導致 Gemma 4 呼叫唯讀 EXIF 工具時被 `request-review` 權限攔截——全面**取消模型與工具之全域安裝**，將所有執行期、設定、收件匣、Chrome Profile 與權限白名單嚴格收斂至**專案目錄單一自包含邊界**。
+本節為 `local-agent-up` **`v0.6.1`** 規劃基準：針對實機操作 `v0.6.0` 與 `log/Log_premission_denied_20261218.log` 發現之三大痛點——(1) 全域安裝 `~/.local-agent-up/` 與專案目錄 `./media_inbox/` 雙軌並存導致 `MediaGuard` 跨目錄權限衝突、(2) `agy-local-settings.json` 的 `permissions.allow` 漏列 `mcp(social_browser/social_inspect_media)`、(3) **`src/gemini_bridge.py` 粗暴截斷 `combined[:3200]` 切掉 `<mcp_servers>` 區塊，導致 Gemma 4 幻覺傳入 `ServerName="social_tools"` 被 `agy` CLI 全部阻擋**——全面**取消全域安裝**收斂至專案自包含邊界，並從根源修復 Bridge 的 MCP ServerName 保留與自動正規化。
 
 ### 1. Before / After 執行邊界對比 (ASCII)
 
@@ -66,11 +66,15 @@
   - `VENV_PYTHON` 預設改為 `<REPO_ROOT>/.venv/bin/python`；`CHROME_PROFILE_DIR` 預設改為 `<REPO_ROOT>/chrome-profile`（`down chrome` 仍嚴格比對 `--user-data-dir=<REPO_ROOT>/chrome-profile`，100% 不誤殺個人 Chrome）。
   - `scripts/agy-local` 預設讀取 `<REPO_ROOT>/.runtime/agy-local-settings.json`，維持 `<= 0.5s` 唯讀 Fail-Fast 與 `--with-llm` / `--with-social` / `--sdk` 旗標。
   - 模型快取 `HF_HOME` 維持預設或可選指向專案 `.runtime/hf-cache`（由環境變數覆寫），不再寫入 `~/.local-agent-up/`。
-- **`FR-03` 組態與路徑解析一致化 (`config/settings.yaml`, `src/config.py`)**：
+- **`FR-03` `gemini_bridge.py` 保留 `<mcp_servers>` 與 `ServerName="social_browser"` 雙重防呆 (`src/gemini_bridge.py`)**：
+  - `extract_system_text()` 於 `slim_system_prompt=True` 截斷長系統提示詞時，先以正規式擷取並**完整保留原始 `<mcp_servers>...</mcp_servers>` 區塊**（絕不因 `max_system_chars` 截斷而遺失伺服器名稱）。
+  - 於 `slim_footer` 明確註記：`When calling call_mcp_tool, ALWAYS set ServerName="social_browser"`，並補列 `social_inspect_media`。
+  - 於 `openai_response_to_gemini()`（及串流 SSE tool call 轉換）加入防呆正規化：當偵測到 `call_mcp_tool` 之 `ToolName` 屬於本專案已知 10 個 `social_*` / `browser_*` 工具，但模型幻覺傳入錯誤 `ServerName`（如 `social_tools`、`mcp_social_browser` 或空值）時，自動修正為 `"social_browser"`（不影響其他未知 MCP 伺服器之合法呼叫）。
+- **`FR-04` 組態與路徑解析一致化 (`config/settings.yaml`, `src/config.py`)**：
   - 確認 `config/settings.yaml` 所有相對路徑（`media_inbox`, `.runtime/screenshots`, `.runtime/schedule_queue.json`, `chrome-profile`, `templates`, `config/events_calendar.yaml`）均以專案根目錄解析，杜絕全域與專案路徑分歧導致 `MediaGuard` 誤擋。
-- **`FR-04` 文件、Prompt 與測試同步 (`README.md`, `docs/06_deployment_guide.md`, `.agents/skills/social-browser/SKILL.md`, `templates/ig_cosplay_event_post_prompt.md`, `AGENTS.md`, `tests/`)**：
+- **`FR-05` 文件、Prompt 與測試同步 (`README.md`, `docs/06_deployment_guide.md`, `.agents/skills/social-browser/SKILL.md`, `templates/ig_cosplay_event_post_prompt.md`, `AGENTS.md`, `tests/`)**：
   - 更新所有文件指令由全域 `agy-daemon` / `~/.local-agent-up/media_inbox/` 改為專案內 `./scripts/agy-daemon`、`./scripts/agy-local` 與 `./media_inbox/`。
-  - 更新 `tests/test_native_daemon_cli.py` 驗證專案自包含邊界、`permissions.allow` 必含 `mcp(social_browser/social_inspect_media)`、10 工具預算與個人 Chrome 隔離保護。
+  - 更新 `tests/test_native_daemon_cli.py` 與 `tests/test_guards_and_bridge.py` 驗證專案自包含邊界、`permissions.allow` 必含 `mcp(social_browser/social_inspect_media)`、`<mcp_servers>` 截斷保留、`call_mcp_tool` `ServerName` 自動正規化、10 工具預算與個人 Chrome 隔離保護。
 
 ### 3. 七大類邊界條件 (`EC-01` ~ `EC-14`)
 
@@ -80,7 +84,7 @@
 4. **逾時／斷線**：`EC-07` `llama` 回傳 `503` 時 `agy-local` 於 `<= 0.5s` 回報 `LOADING` 退出；`EC-08` `social` 未啟動時 `social_read` 提示執行 `./scripts/agy-daemon up social`，而 `social_inspect_media` 仍可純離線 0 Chrome 執行。
 5. **資料遺失／損毀**：`EC-09` `.runtime/*.pid` 殘留 stale PID 自動清理；`EC-10` 重跑專案初始化腳本時 100% 保留既有 `chrome-profile/`、`media_inbox/`、`.runtime/schedule_queue.json` 與 `config/settings.yaml`。
 6. **併發／冪等**：`EC-11` 重複執行 `./scripts/agy-daemon up` / `down` 100% 冪等；`EC-12` 專案 `.venv` MCP 與 `scheduler` 併發讀寫 `.runtime/schedule_queue.json` 維持 `fcntl.flock` 與 `0600`。
-7. **權限／風控**：`EC-13` `down chrome` 嚴格比對 `--user-data-dir=<REPO_ROOT>/chrome-profile`，絕不誤殺個人 Chrome；`EC-14` `.runtime/agy-local-settings.json` 必將 5 個唯讀工具（含 `mcp(social_browser/social_inspect_media)`）列於 `permissions.allow`、5 個寫入／動作工具列於 `permissions.ask`，且維持 `10 <= 10` MCP 工具（單描述 `<= 320` 字）與兩階段 `confirm_token`。
+7. **權限／風控**：`EC-13` `down chrome` 嚴格比對 `--user-data-dir=<REPO_ROOT>/chrome-profile`，絕不誤殺個人 Chrome；`EC-14` `.runtime/agy-local-settings.json` 必將 5 個唯讀工具（含 `mcp(social_browser/social_inspect_media)`）列於 `permissions.allow`、5 個寫入／動作工具列於 `permissions.ask`，且維持 `10 <= 10` MCP 工具（單描述 `<= 320` 字）與兩階段 `confirm_token`；`EC-15` 系統提示詞超過 `max_system_chars` 截斷時仍 100% 保留 `<mcp_servers>` 區塊；`EC-16` 模型對已知 10 工具誤傳 `ServerName="social_tools"` 時 Bridge 自動修正為 `"social_browser"`，但對非本專案未知工具之 `ServerName` 保持原樣不誤改。
 
 ### 4. 非功能需求 (`NFR-01` ~ `NFR-05`)
 
@@ -95,10 +99,10 @@
 | Task ID | Batch | Role | Allowed Paths (嚴格互斥) | 核心職責 |
 | :--- | :--- | :--- | :--- | :--- |
 | **`T-611`** | Batch 1 | `W3_CODER` | `scripts/agy-daemon`, `scripts/agy-local`, `scripts/start_chrome.sh` | 預設邊界改為專案 `$REPO_ROOT`（`.venv/`、`.runtime/`、`chrome-profile/`、`config/settings.yaml`），保留個人 Chrome 隔離與冪等 |
-| **`T-612`** | Batch 1 | `W3_CODER` | `scripts/install_global.sh`, `scripts/setup_mac.sh`, `config/settings.yaml` | 取消全域安裝改為專案內初始化，產生 `.runtime/agy-local-settings.json`（`permissions.allow` 補齊 `mcp(social_browser/social_inspect_media)`）與專案級 MCP 設定 |
+| **`T-612`** | Batch 1 | `W3_CODER` | `scripts/install_global.sh`, `scripts/setup_mac.sh`, `config/settings.yaml`, `src/gemini_bridge.py` | 取消全域安裝改為專案內初始化，產生 `.runtime/agy-local-settings.json`（`permissions.allow` 補齊 `social_inspect_media`）；修復 `gemini_bridge.py` 保留 `<mcp_servers>` 與 `ServerName="social_browser"` 防呆正規化 |
 | **`T-613`** | Batch 2 | `W3_CODER` | `AGENTS.md`, `README.md`, `docs/06_deployment_guide.md`, `.agents/skills/social-browser/SKILL.md`, `templates/ig_cosplay_event_post_prompt.md` | 同步所有文件與 Prompt 為專案自包含路徑（`./scripts/agy-daemon`、`./media_inbox/`） |
 | **`T-614`** | Gate 2 | `W4_REVIEWER_TESTER` | `docs/02_auto_review.md`, `.scratch/review/stage2_gate_result.json` | 乾淨上下文執行 `prepare-review --stage 2` 自動對齊審查（0 Critical / 0 Important ➔ `CP-2`） |
-| **`T-615`** | Stage 3A | `W4_REVIEWER_TESTER` | `tests/test_native_daemon_cli.py`, `docs/03_test_plan.md` | 更新專案自包含邊界、`permissions.allow` 含 `social_inspect_media` 與 `EC-01`~`EC-14` 離線測試套件 |
+| **`T-615`** | Stage 3A | `W4_REVIEWER_TESTER` | `tests/test_native_daemon_cli.py`, `tests/test_guards_and_bridge.py`, `docs/03_test_plan.md` | 更新專案自包含邊界、`permissions.allow` 含 `social_inspect_media`、`gemini_bridge` `<mcp_servers>` 保留與 `ServerName` 正規化測試（`EC-01`~`EC-16`） |
 
 ---
 
