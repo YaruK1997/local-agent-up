@@ -2,6 +2,7 @@
 
 > 本範本對應 [`templates/ig_cosplay_event_caption.yaml`](./ig_cosplay_event_caption.yaml)（`template_id: ig_cosplay_event_v1`）與 [`config/events_calendar.yaml`](../config/events_calendar.yaml)。
 > 核心原則：**先自動查找（圖片 EXIF、檔名、場次日曆表與預設值），只針對缺漏或衝突變數以 `/grill-me` 逐題釐清；文案嚴格鎖定範本格式、排程預設 `ig_native`、一律停在預覽截圖與 `confirm_token` 等人工核可。**
+> 呼叫 `call_mcp_tool` 執行任何 `social_browser` 工具（含 `social_inspect_media`、`social_read`、`social_stage_post`、`social_publish_staged`）時，務必指定 `ServerName="social_browser"`。
 
 ---
 
@@ -9,8 +10,8 @@
 
 ```text
   [Step 0] 預設自動查找與多批次佇列偵測 (零打擾・免開 Chrome)
-     ├─ 呼叫本機唯讀 MCP 工具 social_inspect_media()（免開 Chrome 離線檢查）：
-     │    ├─ 掃描 ~/.local-agent-up/media_inbox/<子目錄>/（無孫目錄=單批；有孫目錄=Batch #1, #2...）
+     ├─ 呼叫本機唯讀 MCP 工具 social_inspect_media()（免開 Chrome 離線檢查，ServerName="social_browser"）：
+     │    ├─ 掃描 ./media_inbox/<子目錄>/（無孫目錄=單批；有孫目錄=Batch #1, #2...）
      │    ├─ 讀取每張圖 EXIF (DateTimeOriginal / 相機鏡頭 / 解析度與比例，自動脫敏 GPS)
      │    └─ 反查 config/events_calendar.yaml 推導每批 year, month_abbr, day, event_code, day_num
      ├─ 若未指定 coser_handle 且照片位於 <子目錄>/：預設呼叫 social_read(target="inbox_search:<子目錄>", limit=5) 找 Top-5 候選 Coser
@@ -35,7 +36,7 @@
 
 | 參數名稱 | 層級 | 型別 / 格式 | 自動查找來源 | 缺漏時 `/grill-me` 處理方式 |
 | :--- | :--- | :--- | :--- | :--- |
-| `media_paths` | 必填 | `list[str]`（1~10 張，支援原生輪播） | 掃描 `~/.local-agent-up/media_inbox/` | 列出收件匣檔案請使用者選取與確認排序 |
+| `media_paths` | 必填 | `list[str]`（1~10 張，支援原生輪播） | 掃描 `./media_inbox/` | 列出收件匣檔案請使用者選取與確認排序 |
 | `year` | 必填 | `int`（4 位數西元年，如 `2026`） | 圖片 EXIF `DateTimeOriginal` ➔ `events_calendar.yaml` | 若無 EXIF 或檔名無年份，詢問拍攝年份 |
 | `month_abbr` | 必填 | `str`（含句點英文縮寫，如 `Aug.`） | 由 EXIF 日期或 `events_calendar.yaml` 自動轉換 | 隨日期自動推導（`Jan.` ~ `Dec.`，不可漏句點） |
 | `day` | 必填 | `int`（`1`–`31`） | 圖片 EXIF `DateTimeOriginal` ➔ `events_calendar.yaml` | 若無 EXIF 或與場次跨日，詢問實際活動日 |
@@ -57,7 +58,7 @@
 請使用 IG 發文範本 `ig_cosplay_event_v1`（`templates/ig_cosplay_event_caption.yaml`）幫我準備一篇 Instagram 貼文（支援單張或多張原生輪播，排程模式預設 `ig_native`）。
 
 【已知線索（未填的項目請你先自動查找）】
-- 圖片檔名（位於 ~/.local-agent-up/media_inbox/）：[可留空，或填入例如 ff47_d3_01.jpg, ff47_d3_02.jpg]
+- 圖片檔名（位於 ./media_inbox/）：[可留空，或填入例如 ff47_d3_01.jpg, ff47_d3_02.jpg]
 - coser_handle（不含 @）：[可留空，缺漏請用 /grill-me 問我]
 - 活動／日期備註：[可留空，請先讀圖片 EXIF 與 config/events_calendar.yaml 自動推導]
 - extra_hashtags：[預設 []]
@@ -67,7 +68,7 @@
 
 【強制執行流程】
 1. **預設自動查找與孫目錄多批次佇列階段（先查再問）**：
-   - 先呼叫本機唯讀 MCP 工具 `social_inspect_media(path=None, include_camera_exif=True)` 離線掃描 `~/.local-agent-up/media_inbox/` 及其 `<子目錄>/<孫目錄>`，讀取 EXIF 拍攝時間／相機鏡頭／解析度／直橫比例（自動脫敏 GPS）並反查 `config/events_calendar.yaml`。
+   - 先呼叫本機唯讀 MCP 工具 `social_inspect_media(path=None, include_camera_exif=True)`（`ServerName="social_browser"`）離線掃描 `./media_inbox/` 及其 `<子目錄>/<孫目錄>`，讀取 EXIF 拍攝時間／相機鏡頭／解析度／直橫比例（自動脫敏 GPS）並反查 `config/events_calendar.yaml`。
    - **孫目錄多批次判定**：若 `<子目錄名稱>/` 內包含**孫目錄（`<子目錄>/<孫目錄>/`）**，請將每個孫目錄判定為**獨立貼文批次（Batch #1, #2, ...）**並依名稱排序建立處理佇列（同子目錄下的批次共享確認後的 `coser_handle`，但各自擁有獨立圖片清單 1~10 張、獨立 EXIF/場次檢查、獨立 `extra_hashtags` 與錯開的 `schedule_at`）。
    - **預設以 `<子目錄名稱>` 查詢候選 Coser**：若未顯式指定 `coser_handle` 且照片位於子目錄中，呼叫 `social_read(target="inbox_search:<子目錄>", limit=5)`（自動剝離日期與場次字樣並優先比對 `config/known_handles.yaml`）取得 Top-5 候選帳號清單（嚴禁自行盲選）。
    - 預設啟用 `photo_tag_handle`（自動對齊確認後的 `coser_handle`，預設 `photo_tag_scope="first"`，失敗時回報 `manual_required`）、`collaborator="yaru_tsukumo"`、`aspect_ratio="original"` 與 `schedule_mode="ig_native"`。
@@ -95,5 +96,5 @@
 ## ⚡ 極簡啟動版（只放圖片，全部交給自動查找 ＋ `/grill-me`）
 
 ```text
-我剛把照片放進 `~/.local-agent-up/media_inbox/` 了。請依 `templates/ig_cosplay_event_post_prompt.md` 規範：先自動讀取照片 EXIF 與 `config/events_calendar.yaml` 反查日期與場次，缺漏的參數（如 `coser_handle`、`schedule_at`、`extra_hashtags`）請用 `/grill-me` 逐項跟我確認；全部定案後嚴格依 `ig_cosplay_event_v1` 範本與預設 `ig_native` 排程呼叫 `social_stage_post` 暫存預覽（先停在截圖與 `confirm_token`，不要自動發佈）。
+我剛把照片放進 `./media_inbox/` 了。請依 `templates/ig_cosplay_event_post_prompt.md` 規範：先呼叫 `social_inspect_media`（`ServerName="social_browser"`）自動讀取照片 EXIF 與 `config/events_calendar.yaml` 反查日期與場次，缺漏的參數（如 `coser_handle`、`schedule_at`、`extra_hashtags`）請用 `/grill-me` 逐項跟我確認；全部定案後嚴格依 `ig_cosplay_event_v1` 範本與預設 `ig_native` 排程呼叫 `social_stage_post` 暫存預覽（先停在截圖與 `confirm_token`，不要自動發佈）。
 ```
