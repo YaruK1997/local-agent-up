@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "updated_at": "2026-12-21T01:19:53+00:00",
+  "updated_at": "2026-12-21T01:39:57+00:00",
   "files": {
     "src/__init__.py": {
       "sha256": "sha256:e00ff234c235bc51437125151617a551cd0e57cbf2ff842591d542795494b68e",
@@ -164,15 +164,25 @@
       ]
     },
     "src/config.py": {
-      "sha256": "sha256:31c88cb5976cf6ce59fe9441f544bf4acc3c5160ea3c0ec61809c68ead71719d",
+      "sha256": "sha256:0d6ba8a5116ad4e39186c1cebd1e70b9cad4cc909b8808c74ce2d9d6274f9318",
       "symbols": [
+        {
+          "kind": "function",
+          "name": "_resolve_against_root",
+          "signature": "def _resolve_against_root(raw: str, root: Path=PROJECT_ROOT) -> Path",
+          "lines": [
+            23,
+            25
+          ],
+          "doc_head": ""
+        },
         {
           "kind": "function",
           "name": "_validate_service_host",
           "signature": "def _validate_service_host(host: str, field_name: str) -> str",
           "lines": [
-            19,
-            32
+            28,
+            41
           ],
           "doc_head": ""
         },
@@ -181,8 +191,8 @@
           "name": "_validate_service_url",
           "signature": "def _validate_service_url(url: str, field_name: str) -> str",
           "lines": [
-            35,
-            56
+            44,
+            65
           ],
           "doc_head": ""
         },
@@ -191,8 +201,8 @@
           "name": "_validate_port",
           "signature": "def _validate_port(raw_port: str, field_name: str) -> int",
           "lines": [
-            59,
-            71
+            68,
+            80
           ],
           "doc_head": ""
         },
@@ -204,8 +214,8 @@
             "health_url"
           ],
           "lines": [
-            74,
-            102
+            83,
+            111
           ],
           "doc_head": ""
         },
@@ -214,8 +224,8 @@
           "name": "BridgeConfig",
           "methods": [],
           "lines": [
-            105,
-            125
+            114,
+            134
           ],
           "doc_head": ""
         },
@@ -224,8 +234,8 @@
           "name": "ViewportConfig",
           "methods": [],
           "lines": [
-            128,
-            130
+            137,
+            139
           ],
           "doc_head": ""
         },
@@ -237,8 +247,8 @@
             "resolved_profile_dir"
           ],
           "lines": [
-            133,
-            160
+            142,
+            169
           ],
           "doc_head": ""
         },
@@ -250,8 +260,8 @@
             "resolved_screenshots_dir"
           ],
           "lines": [
-            163,
-            186
+            172,
+            193
           ],
           "doc_head": ""
         },
@@ -264,8 +274,8 @@
             "resolved_pid_file"
           ],
           "lines": [
-            189,
-            207
+            196,
+            213
           ],
           "doc_head": ""
         },
@@ -279,8 +289,8 @@
             "resolved_known_handles_path"
           ],
           "lines": [
-            210,
-            245
+            216,
+            237
           ],
           "doc_head": ""
         },
@@ -289,8 +299,8 @@
           "name": "AppConfig",
           "methods": [],
           "lines": [
-            248,
-            254
+            240,
+            246
           ],
           "doc_head": ""
         },
@@ -299,23 +309,33 @@
           "name": "load_config",
           "signature": "def load_config(path: Path | str | None=None) -> AppConfig",
           "lines": [
-            257,
-            342
+            249,
+            354
           ],
           "doc_head": ""
         }
       ]
     },
     "src/gemini_bridge.py": {
-      "sha256": "sha256:50586ce59e255c01ddeb9fda7138e01dd52493a02ba5721e1d65d4b27b0dc308",
+      "sha256": "sha256:cf7503c23dc8bec8b723e4bbd5992ed1fc655aefbe6f09d3738efc7f6a86227b",
       "symbols": [
+        {
+          "kind": "function",
+          "name": "normalize_mcp_tool_args",
+          "signature": "def normalize_mcp_tool_args(fn_name: str, args: Any) -> Any",
+          "lines": [
+            61,
+            70
+          ],
+          "doc_head": "Force canonical ServerName for known social_browser tools in call_mcp_tool."
+        },
         {
           "kind": "function",
           "name": "normalize_schema",
           "signature": "def normalize_schema(schema: Any) -> Any",
           "lines": [
-            43,
-            64
+            73,
+            94
           ],
           "doc_head": "Recursively converts Gemini UPPERCASE OpenAPI types to standard JSON Schema lowercase."
         },
@@ -324,8 +344,8 @@
           "name": "extract_system_text",
           "signature": "def extract_system_text(body: dict[str, Any], cfg: AppConfig) -> str | None",
           "lines": [
-            67,
-            88
+            97,
+            126
           ],
           "doc_head": ""
         },
@@ -334,8 +354,8 @@
           "name": "convert_tools",
           "signature": "def convert_tools(body: dict[str, Any], cfg: AppConfig) -> list[dict[str, Any]]",
           "lines": [
-            91,
-            134
+            129,
+            172
           ],
           "doc_head": ""
         },
@@ -344,8 +364,8 @@
           "name": "convert_contents_to_messages",
           "signature": "def convert_contents_to_messages(body: dict[str, Any], cfg: AppConfig) -> list[dict[str, Any]]",
           "lines": [
-            137,
-            229
+            175,
+            267
           ],
           "doc_head": ""
         },
@@ -354,8 +374,8 @@
           "name": "build_openai_payload",
           "signature": "def build_openai_payload(body: dict[str, Any], cfg: AppConfig, stream: bool) -> dict[str, Any]",
           "lines": [
-            232,
-            257
+            270,
+            295
           ],
           "doc_head": ""
         },
@@ -364,8 +384,8 @@
           "name": "_safe_parse_args",
           "signature": "def _safe_parse_args(raw_args: str) -> dict[str, Any]",
           "lines": [
-            260,
-            267
+            298,
+            305
           ],
           "doc_head": ""
         },
@@ -374,8 +394,8 @@
           "name": "openai_response_to_gemini",
           "signature": "def openai_response_to_gemini(data: dict[str, Any]) -> dict[str, Any]",
           "lines": [
-            270,
-            312
+            308,
+            351
           ],
           "doc_head": ""
         },
@@ -384,8 +404,8 @@
           "name": "create_app",
           "signature": "def create_app(cfg: AppConfig | None=None) -> FastAPI",
           "lines": [
-            315,
-            504
+            354,
+            545
           ],
           "doc_head": ""
         },
@@ -394,8 +414,8 @@
           "name": "main",
           "signature": "def main() -> None",
           "lines": [
-            507,
-            510
+            548,
+            551
           ],
           "doc_head": ""
         }

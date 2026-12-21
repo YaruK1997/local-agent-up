@@ -25,10 +25,10 @@
         "forbidden_paths": []
       },
       "spec_refs": {
-        "fr_ids": ["FR-02"],
+        "fr_ids": [],
         "ac_ids": ["AC-03", "AC-07", "AC-08"],
-        "ec_ids": ["EC-01", "EC-02", "EC-03", "EC-04", "EC-05", "EC-07", "EC-08", "EC-09", "EC-11", "EC-13"],
-        "nfr_ids": ["NFR-02"]
+        "ec_ids": ["EC-01", "EC-02", "EC-05"],
+        "nfr_ids": []
       },
       "verification_cmd": "bash -n scripts/agy-daemon scripts/agy-local scripts/start_chrome.sh && grep -Fq '.runtime' scripts/agy-daemon && grep -Fq '.venv/bin/python' scripts/agy-daemon && grep -Fq 'LOCAL_AGENT_SETTINGS' scripts/agy-local && grep -Fq 'agy-local-settings.json' scripts/agy-local && grep -Fq 'LOCAL_AGENT_RUNTIME_DIR' scripts/start_chrome.sh && grep -Fq 'chrome-profile' scripts/start_chrome.sh"
     },
@@ -51,10 +51,10 @@
         "forbidden_paths": []
       },
       "spec_refs": {
-        "fr_ids": ["FR-01", "FR-03", "FR-04"],
-        "ac_ids": ["AC-01", "AC-02", "AC-04", "AC-05", "AC-06"],
-        "ec_ids": ["EC-06", "EC-10", "EC-12", "EC-14", "EC-15", "EC-16"],
-        "nfr_ids": ["NFR-01"]
+        "fr_ids": [],
+        "ac_ids": ["AC-01", "AC-02", "AC-05", "AC-06"],
+        "ec_ids": [],
+        "nfr_ids": []
       },
       "verification_cmd": "bash -n scripts/setup_mac.sh scripts/install_global.sh && /Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m py_compile src/config.py src/gemini_bridge.py && /Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m pytest tests/test_guards_and_bridge.py -q"
     },
