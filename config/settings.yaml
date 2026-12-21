@@ -3,6 +3,8 @@
 #
 # Runtime environment variable overrides (handled in src/config.py):
 #   - LOCAL_AGENT_DATA_DIR: overrides media_inbox_dir, screenshots_dir, queue_file, pid_file, and profile_dir
+#   - LOCAL_AGENT_RUNTIME_DIR: overrides screenshots_dir, queue_file, and pid_file
+#   - LOCAL_AGENT_MEDIA_INBOX / CHROME_PROFILE_DIR: overrides media_inbox_dir / profile_dir
 #   - LLAMA_HOST, LLAMA_PORT, LLAMA_BASE_URL, LLAMA_MODEL_ALIAS: overrides llama endpoint & model alias
 #   - BRIDGE_HOST, BRIDGE_PORT: overrides Gemini bridge bind host/port
 #   - CHROME_CDP_HOST, CHROME_CDP_PORT: overrides Chrome CDP target host/port
@@ -47,7 +49,7 @@ browser:
   mode: "dedicated_profile"   # "dedicated_profile" | "auto_connect"
   cdp_host: "127.0.0.1"       # Env override: CHROME_CDP_HOST
   cdp_port: 9222              # Env override: CHROME_CDP_PORT
-  profile_dir: "~/.local-agent-up/chrome-profile"
+  profile_dir: "./chrome-profile"
   chrome_executable: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
   headless: false
   viewport:
@@ -96,8 +98,8 @@ scheduler:
   poll_interval_sec: 15
   max_retries: 2
   retry_backoff_sec: 30
-  queue_file: "~/.local-agent-up/runtime/schedule_queue.json"
-  pid_file: "~/.local-agent-up/runtime/scheduler.pid"
+  queue_file: "./.runtime/schedule_queue.json"
+  pid_file: "./.runtime/scheduler.pid"
 
 verification:
   templates_dir: "./templates"

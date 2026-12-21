@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 from typing import Any
@@ -10,10 +11,18 @@ from urllib.parse import urlparse
 import yaml
 from pydantic import BaseModel, Field
 
+logger = logging.getLogger(__name__)
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config" / "settings.yaml"
+# Deprecated (v0.6.1): retained only for import compatibility; not read by load_config().
 GLOBAL_HOME = Path.home() / ".local-agent-up"
 GLOBAL_CONFIG_PATH = GLOBAL_HOME / "config.yaml"
+
+
+def _resolve_against_root(raw: str, root: Path = PROJECT_ROOT) -> Path:
+    p = Path(raw).expanduser()
+    return p.resolve() if p.is_absolute() else (root / p).resolve()
 
 
 def _validate_service_host(host: str, field_name: str) -> str:
@@ -134,7 +143,7 @@ class BrowserConfig(BaseModel):
     mode: str = "dedicated_profile"
     cdp_host: str = "127.0.0.1"
     cdp_port: int = 9222
-    profile_dir: str = "~/.local-agent-up/chrome-profile"
+    profile_dir: str = "./chrome-profile"
     chrome_executable: str = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
     headless: bool = False
     viewport: ViewportConfig = Field(default_factory=ViewportConfig)
@@ -157,7 +166,7 @@ class BrowserConfig(BaseModel):
 
     @property
     def resolved_profile_dir(self) -> Path:
-        return Path(self.profile_dir).expanduser().resolve()
+        return _resolve_against_root(self.profile_dir, PROJECT_ROOT)
 
 
 class SocialConfig(BaseModel):
@@ -175,15 +184,13 @@ class SocialConfig(BaseModel):
     publish_approval_required: bool = True
     action_delay_min_sec: float = 0.6
     action_delay_max_sec: float = 1.5
-    screenshots_dir: str = "~/.local-agent-up/runtime/screenshots"
+    screenshots_dir: str = "./.runtime/screenshots"
 
     def resolved_media_inbox(self, root: Path = PROJECT_ROOT) -> Path:
-        p = Path(self.media_inbox_dir).expanduser()
-        return p.resolve() if p.is_absolute() else (root / p).resolve()
+        return _resolve_against_root(self.media_inbox_dir, root)
 
     def resolved_screenshots_dir(self, root: Path = PROJECT_ROOT) -> Path:
-        p = Path(self.screenshots_dir).expanduser()
-        return p.resolve() if p.is_absolute() else (root / p).resolve()
+        return _resolve_against_root(self.screenshots_dir, root)
 
 
 class SchedulerConfig(BaseModel):
@@ -193,12 +200,11 @@ class SchedulerConfig(BaseModel):
     poll_interval_sec: int = 15
     max_retries: int = 2
     retry_backoff_sec: int = 30
-    queue_file: str = "~/.local-agent-up/runtime/schedule_queue.json"
-    pid_file: str = "~/.local-agent-up/runtime/scheduler.pid"
+    queue_file: str = "./.runtime/schedule_queue.json"
+    pid_file: str = "./.runtime/scheduler.pid"
 
     def _resolve_path(self, raw: str, root: Path = PROJECT_ROOT) -> Path:
-        p = Path(raw).expanduser()
-        return p.resolve() if p.is_absolute() else (root / p).resolve()
+        return _resolve_against_root(raw, root)
 
     def resolved_queue_file(self, root: Path = PROJECT_ROOT) -> Path:
         return self._resolve_path(self.queue_file, root)
@@ -208,8 +214,8 @@ class SchedulerConfig(BaseModel):
 
 
 class VerificationConfig(BaseModel):
-    templates_dir: str = "~/.local-agent-up/templates"
-    events_calendar_path: str = "~/.local-agent-up/config/events_calendar.yaml"
+    templates_dir: str = "./templates"
+    events_calendar_path: str = "./config/events_calendar.yaml"
     known_handles_path: str | None = None
     verify_before_stage: bool = True
     strict_verify: bool = False
@@ -217,27 +223,13 @@ class VerificationConfig(BaseModel):
     handle_check_timeout_sec: float = 5.0
 
     def _resolve_path(self, raw: str, root: Path = PROJECT_ROOT) -> Path:
-        p = Path(raw).expanduser()
-        return p.resolve() if p.is_absolute() else (root / p).resolve()
+        return _resolve_against_root(raw, root)
 
     def resolved_templates_dir(self, root: Path = PROJECT_ROOT) -> Path:
-        resolved = self._resolve_path(self.templates_dir, root)
-        if self.templates_dir == "~/.local-agent-up/templates" and not resolved.exists():
-            fallback = (root / "templates").resolve()
-            if fallback.is_dir():
-                return fallback
-        return resolved
+        return self._resolve_path(self.templates_dir, root)
 
     def resolved_events_calendar_path(self, root: Path = PROJECT_ROOT) -> Path:
-        resolved = self._resolve_path(self.events_calendar_path, root)
-        if (
-            self.events_calendar_path == "~/.local-agent-up/config/events_calendar.yaml"
-            and not resolved.exists()
-        ):
-            fallback = (root / "config" / "events_calendar.yaml").resolve()
-            if fallback.exists():
-                return fallback
-        return resolved
+        return self._resolve_path(self.events_calendar_path, root)
 
     def resolved_known_handles_path(self, root: Path = PROJECT_ROOT) -> Path | None:
         if not self.known_handles_path:
@@ -259,10 +251,16 @@ def load_config(path: Path | str | None = None) -> AppConfig:
     if path:
         candidates.append(Path(path).expanduser())
     else:
-        env_cfg = os.environ.get("LOCAL_AGENT_CONFIG")
+        env_cfg = os.environ.get("LOCAL_AGENT_CONFIG", "").strip()
         if env_cfg:
-            candidates.append(Path(env_cfg).expanduser())
-        candidates.append(GLOBAL_CONFIG_PATH)
+            env_cfg_path = Path(env_cfg).expanduser()
+            if not env_cfg_path.exists():
+                logger.warning(
+                    "LOCAL_AGENT_CONFIG path does not exist (%s); falling back to %s",
+                    env_cfg_path,
+                    DEFAULT_CONFIG_PATH,
+                )
+            candidates.append(env_cfg_path)
         candidates.append(DEFAULT_CONFIG_PATH)
 
     cfg = AppConfig()
@@ -274,13 +272,27 @@ def load_config(path: Path | str | None = None) -> AppConfig:
 
     raw_data_dir = os.environ.get("LOCAL_AGENT_DATA_DIR", "").strip()
     if raw_data_dir:
-        data_path = Path(raw_data_dir).expanduser()
-        data_dir = data_path.resolve() if data_path.is_absolute() else (PROJECT_ROOT / data_path).resolve()
+        data_dir = _resolve_against_root(raw_data_dir, PROJECT_ROOT)
         cfg.social.media_inbox_dir = str(data_dir / "media_inbox")
         cfg.social.screenshots_dir = str(data_dir / "runtime" / "screenshots")
         cfg.scheduler.queue_file = str(data_dir / "runtime" / "schedule_queue.json")
         cfg.scheduler.pid_file = str(data_dir / "runtime" / "scheduler.pid")
         cfg.browser.profile_dir = str(data_dir / "chrome-profile")
+
+    raw_runtime_dir = os.environ.get("LOCAL_AGENT_RUNTIME_DIR", "").strip()
+    if raw_runtime_dir:
+        runtime_dir = _resolve_against_root(raw_runtime_dir, PROJECT_ROOT)
+        cfg.social.screenshots_dir = str(runtime_dir / "screenshots")
+        cfg.scheduler.queue_file = str(runtime_dir / "schedule_queue.json")
+        cfg.scheduler.pid_file = str(runtime_dir / "scheduler.pid")
+
+    raw_media_inbox = os.environ.get("LOCAL_AGENT_MEDIA_INBOX", "").strip()
+    if raw_media_inbox:
+        cfg.social.media_inbox_dir = str(_resolve_against_root(raw_media_inbox, PROJECT_ROOT))
+
+    raw_chrome_profile = os.environ.get("CHROME_PROFILE_DIR", "").strip()
+    if raw_chrome_profile:
+        cfg.browser.profile_dir = str(_resolve_against_root(raw_chrome_profile, PROJECT_ROOT))
 
     llama_host = os.environ.get("LLAMA_HOST")
     if llama_host is not None and llama_host != "":

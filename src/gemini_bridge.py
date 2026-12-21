@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import uuid
 from typing import Any, AsyncIterator
 
@@ -38,6 +39,35 @@ FINISH_REASON_MAP = {
     "content_filter": "SAFETY",
     None: "STOP",
 }
+
+SOCIAL_MCP_SERVER_NAME = "social_browser"
+
+KNOWN_SOCIAL_MCP_TOOLS: frozenset[str] = frozenset(
+    {
+        "browser_open",
+        "browser_snapshot",
+        "browser_act",
+        "browser_upload",
+        "browser_screenshot",
+        "social_inspect_media",
+        "social_read",
+        "social_stage_post",
+        "social_publish_staged",
+        "social_schedule_manage",
+    }
+)
+
+
+def normalize_mcp_tool_args(fn_name: str, args: Any) -> Any:
+    """Force canonical ServerName for known social_browser tools in call_mcp_tool."""
+    if fn_name != "call_mcp_tool" or not isinstance(args, dict):
+        return args
+    tool_name = args.get("ToolName")
+    if not isinstance(tool_name, str) or tool_name not in KNOWN_SOCIAL_MCP_TOOLS:
+        return args
+    if args.get("ServerName") != SOCIAL_MCP_SERVER_NAME:
+        return {**args, "ServerName": SOCIAL_MCP_SERVER_NAME}
+    return args
 
 
 def normalize_schema(schema: Any) -> Any:
@@ -77,11 +107,19 @@ def extract_system_text(body: dict[str, Any], cfg: AppConfig) -> str | None:
     if cfg.bridge.slim_system_prompt and len(combined) > cfg.bridge.max_system_chars:
         # Keep the concise local-agent operational guidelines plus the leading instruction block
         prefix = combined[: cfg.bridge.max_system_chars]
+        mcp_match = re.search(r"<mcp_servers>.*?</mcp_servers>", combined, flags=re.DOTALL)
+        if mcp_match:
+            mcp_block = mcp_match.group(0)
+            if mcp_block not in prefix:
+                if "<mcp_servers>" in prefix:
+                    prefix = prefix[: prefix.rfind("<mcp_servers>")].rstrip()
+                prefix = f"{prefix}\n\n{mcp_block}" if prefix else mcp_block
         slim_footer = (
             "\n\n[Local Gemma 4 E4B Runtime Guidance]\n"
             "- Keep responses concise and call tools directly when needed.\n"
-            "- For Instagram/social media tasks, prefer social_read, social_stage_post, "
-            "and social_publish_staged (always confirm with the user before publishing).\n"
+            "- For Instagram/social media tasks, prefer social_read, social_inspect_media, "
+            "social_stage_post, and social_publish_staged (always confirm with the user before publishing).\n"
+            '- When calling call_mcp_tool, ALWAYS set ServerName="social_browser".\n'
             "- Never attempt to bypass login pages, 2FA, or security challenges; ask the user to act in Chrome."
         )
         return prefix + slim_footer
@@ -282,11 +320,12 @@ def openai_response_to_gemini(data: dict[str, Any]) -> dict[str, Any]:
 
     for tc in message.get("tool_calls") or []:
         fn = tc.get("function") or {}
+        fn_name = fn.get("name", "")
         parts.append(
             {
                 "functionCall": {
-                    "name": fn.get("name", ""),
-                    "args": _safe_parse_args(fn.get("arguments", "{}")),
+                    "name": fn_name,
+                    "args": normalize_mcp_tool_args(fn_name, _safe_parse_args(fn.get("arguments", "{}"))),
                 }
             }
         )
@@ -472,7 +511,9 @@ def create_app(cfg: AppConfig | None = None) -> FastAPI:
                         {
                             "functionCall": {
                                 "name": acc["name"],
-                                "args": _safe_parse_args(acc["arguments"]),
+                                "args": normalize_mcp_tool_args(
+                                    acc["name"], _safe_parse_args(acc["arguments"])
+                                ),
                             }
                         }
                     )
