@@ -15,13 +15,15 @@ resolve_script_dir() {
 SCRIPT_DIR="$(resolve_script_dir)"
 REPO_ROOT="${LOCAL_AGENT_REPO_ROOT:-$(cd -P "$SCRIPT_DIR/.." && pwd)}"
 
-LOCAL_AGENT_HOME="${LOCAL_AGENT_HOME:-$HOME/.local-agent-up}"
-RUNTIME_DIR="${LOCAL_AGENT_RUNTIME_DIR:-$LOCAL_AGENT_HOME/runtime}"
+LOCAL_AGENT_HOME="${LOCAL_AGENT_HOME:-$REPO_ROOT}"
+RUNTIME_DIR="${LOCAL_AGENT_RUNTIME_DIR:-$LOCAL_AGENT_HOME/.runtime}"
 LOG_DIR="${RUNTIME_DIR}/logs"
 SCREENSHOTS_DIR="${RUNTIME_DIR}/screenshots"
-MEDIA_INBOX_DIR="${LOCAL_AGENT_MEDIA_INBOX:-$LOCAL_AGENT_HOME/media_inbox}"
+VENV_PYTHON="${LOCAL_AGENT_VENV_PYTHON:-${LOCAL_AGENT_PYTHON:-$LOCAL_AGENT_HOME/.venv/bin/python}}"
 CHROME_PROFILE_DIR="${CHROME_PROFILE_DIR:-$LOCAL_AGENT_HOME/chrome-profile}"
-VENV_PYTHON="${LOCAL_AGENT_PYTHON:-$LOCAL_AGENT_HOME/venv/bin/python}"
+MEDIA_INBOX_DIR="${LOCAL_AGENT_MEDIA_INBOX:-$LOCAL_AGENT_HOME/media_inbox}"
+CONFIG_FILE="${LOCAL_AGENT_CONFIG:-$LOCAL_AGENT_HOME/config/settings.yaml}"
+SETTINGS_FILE="${LOCAL_AGENT_SETTINGS:-${AGY_SETTINGS_FILE:-$RUNTIME_DIR/agy-local-settings.json}}"
 
 LLAMA_HOST="${LLAMA_HOST:-127.0.0.1}"
 LLAMA_PORT="${LLAMA_PORT:-8080}"
@@ -37,17 +39,17 @@ SCHEDULER_START_TIMEOUT="${SCHEDULER_START_TIMEOUT:-10}"
 DAEMON_STOP_TIMEOUT="${DAEMON_STOP_TIMEOUT:-5}"
 
 export LOCAL_AGENT_HOME
+export LOCAL_AGENT_CONFIG="$CONFIG_FILE"
 export LOCAL_AGENT_RUNTIME_DIR="$RUNTIME_DIR"
+export LOCAL_AGENT_MEDIA_INBOX="$MEDIA_INBOX_DIR"
+export LOCAL_AGENT_SETTINGS="$SETTINGS_FILE"
+export LOCAL_AGENT_VENV_PYTHON="$VENV_PYTHON"
 export CHROME_PROFILE_DIR
 export LLAMA_HOST LLAMA_PORT BRIDGE_HOST BRIDGE_PORT CHROME_CDP_HOST CHROME_CDP_PORT
 
-if [[ -z "${LOCAL_AGENT_CONFIG:-}" && -f "$LOCAL_AGENT_HOME/config.yaml" ]]; then
-  export LOCAL_AGENT_CONFIG="$LOCAL_AGENT_HOME/config.yaml"
-fi
-
 usage() {
   cat <<'EOF'
-Usage: agy-daemon <command> [options]
+Usage: ./scripts/agy-daemon <command> [options]
 
 Commands:
   up [target]              Start native daemon services in background (default: llm)
@@ -67,11 +69,21 @@ Targets (up / down / restart):
   chrome     dedicated Chrome CDP only
   scheduler  local schedule worker only
 
+Examples:
+  ./scripts/agy-daemon up llm      # Start llama + bridge (0 Chrome)
+  ./scripts/agy-daemon up social   # Start dedicated Chrome + scheduler
+  ./scripts/agy-daemon status      # Show service status and .runtime/schedule_queue.json mode
+  ./scripts/agy-local              # Launch agy CLI against local bridge (media: ./media_inbox)
+  ./scripts/agy-daemon down        # Stop all services gracefully
+
 Environment:
-  LOCAL_AGENT_HOME         Base home directory (default: ~/.local-agent-up)
-  LOCAL_AGENT_RUNTIME_DIR  Runtime directory for PIDs/logs/queue (default: $LOCAL_AGENT_HOME/runtime)
+  LOCAL_AGENT_HOME         Base project directory (default: $REPO_ROOT)
+  LOCAL_AGENT_RUNTIME_DIR  Runtime directory for PIDs/logs/queue (default: $LOCAL_AGENT_HOME/.runtime)
+  LOCAL_AGENT_VENV_PYTHON  Python interpreter path (default: $LOCAL_AGENT_HOME/.venv/bin/python)
   CHROME_PROFILE_DIR       Dedicated Chrome user-data-dir (default: $LOCAL_AGENT_HOME/chrome-profile)
-  LOCAL_AGENT_PYTHON       Python interpreter path (default: $LOCAL_AGENT_HOME/venv/bin/python)
+  LOCAL_AGENT_MEDIA_INBOX  Media inbox directory (default: $LOCAL_AGENT_HOME/media_inbox)
+  LOCAL_AGENT_CONFIG       YAML config path (default: $LOCAL_AGENT_HOME/config/settings.yaml)
+  LOCAL_AGENT_SETTINGS     agy settings JSON path (default: $LOCAL_AGENT_RUNTIME_DIR/agy-local-settings.json)
   LLAMA_HOST / LLAMA_PORT  llama-server bind host/port (default: 127.0.0.1:8080)
   BRIDGE_HOST / BRIDGE_PORT bridge bind host/port (default: 127.0.0.1:8090)
   CHROME_CDP_HOST / PORT   Chrome CDP host/port (default: 127.0.0.1:9222)
@@ -104,10 +116,11 @@ init_runtime() {
     "$SCREENSHOTS_DIR" \
     "$MEDIA_INBOX_DIR" \
     "$CHROME_PROFILE_DIR"
+  chmod 700 "$RUNTIME_DIR"
 
   local queue_file="$RUNTIME_DIR/schedule_queue.json"
   if [[ ! -f "$queue_file" ]]; then
-    printf '{"version":1,"jobs":[]}\n' > "$queue_file"
+    (umask 077 && printf '{"version":1,"jobs":[]}\n' > "$queue_file")
   fi
   chmod 600 "$queue_file"
 }
@@ -141,18 +154,31 @@ is_chrome_pid_ours() {
   is_pid_alive "$pid" || return 1
 
   local cmdline=""
-  cmdline="$(ps -p "$pid" -o command= 2>/dev/null || true)"
+  cmdline="$(ps -ww -p "$pid" -o command= 2>/dev/null || true)"
   [[ -n "$cmdline" ]] || return 1
 
-  if [[ "$cmdline" == *"$CHROME_PROFILE_DIR"* ]]; then
-    return 0
-  fi
-
+  local padded="${cmdline} "
   local resolved_profile=""
   resolved_profile="$(cd -P "$CHROME_PROFILE_DIR" 2>/dev/null && pwd || true)"
-  if [[ -n "$resolved_profile" && "$cmdline" == *"$resolved_profile"* ]]; then
-    return 0
+  local mac_alias=""
+  if [[ "$resolved_profile" == /private/* ]]; then
+    mac_alias="${resolved_profile#/private}"
   fi
+
+  local candidate target
+  for candidate in "$CHROME_PROFILE_DIR" "$resolved_profile" "$mac_alias"; do
+    target="${candidate%/}"
+    [[ -n "$target" ]] || continue
+    if [[ \
+      "$padded" == *"--user-data-dir=${target} "* \
+      || "$padded" == *"--user-data-dir=${target}/ "* \
+      || "$padded" == *"--user-data-dir=\"${target}\" "* \
+      || "$padded" == *"--user-data-dir='${target}' "* \
+      || "$padded" == *"--user-data-dir ${target} "* \
+    ]]; then
+      return 0
+    fi
+  done
 
   return 1
 }
@@ -331,7 +357,10 @@ start_bridge() {
     pid=$!
   elif [[ -x "$VENV_PYTHON" ]]; then
     echo "[bridge] Starting via $VENV_PYTHON -m src.gemini_bridge (log: $lf)..."
-    nohup "$VENV_PYTHON" -m src.gemini_bridge >>"$lf" 2>&1 </dev/null &
+    (
+      cd "$REPO_ROOT" || exit 1
+      exec nohup "$VENV_PYTHON" -m src.gemini_bridge >>"$lf" 2>&1 </dev/null
+    ) &
     pid=$!
   else
     echo "ERROR: [bridge] Neither start_bridge.sh nor python ($VENV_PYTHON) is executable." >&2
@@ -401,7 +430,10 @@ start_scheduler() {
     printf '%s\n' "$pid" > "$pf"
   elif [[ -x "$VENV_PYTHON" ]]; then
     echo "[scheduler] Starting via $VENV_PYTHON -m src.scheduler.worker (log: $lf)..."
-    nohup "$VENV_PYTHON" -m src.scheduler.worker >>"$lf" 2>&1 </dev/null &
+    (
+      cd "$REPO_ROOT" || exit 1
+      exec nohup "$VENV_PYTHON" -m src.scheduler.worker >>"$lf" 2>&1 </dev/null
+    ) &
     pid=$!
     printf '%s\n' "$pid" > "$pf"
   elif cmd="$(resolve_service_script "" "start_scheduler.sh")"; then
@@ -727,6 +759,7 @@ cmd_mcp() {
     echo "ERROR: Python interpreter not found or not executable at: $VENV_PYTHON" >&2
     exit 1
   fi
+  cd "$REPO_ROOT"
   exec "$VENV_PYTHON" -m src.mcp_social_server "$@"
 }
 
