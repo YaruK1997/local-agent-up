@@ -74,9 +74,11 @@ mkdir -p \
 
 QUEUE_FILE="$REPO_ROOT/.runtime/schedule_queue.json"
 if [[ ! -f "$QUEUE_FILE" ]]; then
-  printf '{"jobs": []}\n' > "$QUEUE_FILE"
+  (umask 077 && printf '{"jobs": []}\n' > "$QUEUE_FILE")
 fi
-chmod 600 "$QUEUE_FILE"
+if [[ ! -L "$QUEUE_FILE" ]]; then
+  chmod 600 "$QUEUE_FILE"
+fi
 
 echo "=== [2/4] Setting up project virtualenv (.venv) ==="
 if [[ "$SKIP_VENV" -eq 1 ]]; then

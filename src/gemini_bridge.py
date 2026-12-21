@@ -111,8 +111,8 @@ def extract_system_text(body: dict[str, Any], cfg: AppConfig) -> str | None:
         if mcp_match:
             mcp_block = mcp_match.group(0)
             if mcp_block not in prefix:
-                if "<mcp_servers>" in prefix:
-                    prefix = prefix[: prefix.rfind("<mcp_servers>")].rstrip()
+                if mcp_match.start() < len(prefix):
+                    prefix = prefix[: mcp_match.start()].rstrip()
                 prefix = f"{prefix}\n\n{mcp_block}" if prefix else mcp_block
         slim_footer = (
             "\n\n[Local Gemma 4 E4B Runtime Guidance]\n"
