@@ -8,7 +8,7 @@
 
 | 版本 | 規劃主題 | 狀態 | 備註 / 恢復點 |
 | :--- | :--- | :--- | :--- |
-| **`v0.6.1`** | **取消全域安裝收斂專案邊界、`gemini_bridge` MCP ServerName 防呆與 `social_inspect_media` 權限白名單修復** | **`PLANNED`（下一目標）** | 移除 `~/.local-agent-up/` 與 `~/.local/bin/` 全域安裝依賴，統一以專案目錄為單一執行邊界；修復 `gemini_bridge.py` 截斷 `<mcp_servers>` 導致 Gemma 4 誤填 `social_tools` 問題（保留 `<mcp_servers>` + `ServerName="social_browser"` 正規化）；補齊 `permissions.allow` 含 `social_inspect_media` |
+| **`v0.6.1`** | **取消全域安裝收斂專案邊界、`gemini_bridge` MCP ServerName 防呆與 `social_inspect_media` 權限白名單修復** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（最終 commit/push 依規範暫緩待人類檢閱；`0` 全域寫入、5 allow 含 `social_inspect_media` / 5 ask、`<mcp_servers>` 截斷保留與雙路徑 `ServerName="social_browser"` 正規化、Stage 3B/4 Exit `0`、3x `8080/8090` `200 OK` 與 3x 10 工具 MCP stdio 實測通過） |
 | **`v0.6.0`** | **EXIF/媒體檢視 MCP 工具（`social_inspect_media`）、`media_inbox` 子目錄找 Coser、孫目錄多批次佇列暨照片自動標記** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（`cp/CP-5-20261217_130745`；新增第 10 工具 `social_inspect_media` 含 GPS 脫敏、子目錄 IG 搜尋找 Coser、孫目錄多批次佇列、預設照片自動標記與 10 張輪播檢核） |
 | **`v0.5.0`** | **回歸本機原生 Metal 與 `agy-daemon` PID 脫鉤控制面** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（`cp/CP-5-20261217_093004`；移除根目錄 Docker 檔案、釋放 ~10.4GB、驗證 3x Metal Healthcheck 與 3x 本機 venv 9 工具 MCP 交握） |
 | **`v0.4.0`** | 全容器化與 `agy-daemon` 控制面整合 | `COMPLETED (Archived in Git)` | 已於 `auto/dev` 通過 Stage 1~5（`cp/CP-5-20261217_031133`）；因 macOS Docker VM 缺乏 Metal 加速而於 `v0.5.0` 轉回本機原生 |
@@ -17,13 +17,13 @@
 | **`v0.2.0`** | IG 排程發文、Hashtag 正規化與內文 `@` 標註 | `COMPLETED` | 已通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（`cp/CP-5-20261216_012442`） |
 
 ```text
-  [v0.2.0] ──► [v0.3.0] ──► [v0.4.0 (Docker)] ──► [v0.5.0] ──► [v0.6.0 COMPLETED] ──► [v0.6.1 PLANNED]
+  [v0.2.0] ──► [v0.3.0] ──► [v0.4.0 (Docker)] ──► [v0.5.0] ──► [v0.6.0 COMPLETED] ──► [v0.6.1 COMPLETED]
    排程/9工具   範本/EXIF     容器化(封存)         原生Metal    EXIF MCP+自動標記      取消全域安裝+專案自包含+權限白名單
 ```
 
 ---
 
-## `[v0.6.1]` 取消全域安裝收斂專案邊界、`gemini_bridge` MCP ServerName 防呆與 `social_inspect_media` 權限白名單修復規劃（Planned — Next Target）
+## `[v0.6.1]` 取消全域安裝收斂專案邊界、`gemini_bridge` MCP ServerName 防呆與 `social_inspect_media` 權限白名單修復規劃（Completed @ `CP-5`）
 
 本節為 `local-agent-up` **`v0.6.1`** 規劃基準：針對實機操作 `v0.6.0` 與 `log/Log_premission_denied_20261218.log` 發現之三大痛點——(1) 全域安裝 `~/.local-agent-up/` 與專案目錄 `./media_inbox/` 雙軌並存導致 `MediaGuard` 跨目錄權限衝突、(2) `agy-local-settings.json` 的 `permissions.allow` 漏列 `mcp(social_browser/social_inspect_media)`、(3) **`src/gemini_bridge.py` 粗暴截斷 `combined[:3200]` 切掉 `<mcp_servers>` 區塊，導致 Gemma 4 幻覺傳入 `ServerName="social_tools"` 被 `agy` CLI 全部阻擋**——全面**取消全域安裝**收斂至專案自包含邊界，並從根源修復 Bridge 的 MCP ServerName 保留與自動正規化。
 

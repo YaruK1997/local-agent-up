@@ -1,5 +1,29 @@
 # 變更紀錄 (`docs/07_changelog.md`)
 
+## `[v0.6.1]` — 2026-12-21
+
+### 修復與架構收斂 (Fixes & Architecture)
+- **取消全域安裝，收斂為專案自包含單一執行邊界 (`T-611`, `T-612`)**：
+  - `scripts/setup_mac.sh` 改為專案內初始化器（支援 `--skip-venv`、`--cleanup-global`、`0` 檔案寫入 `~/.local-agent-up/`、`~/.local/bin/` 或 `~/.gemini/`），建立並收緊 `0600` 之 `.runtime/agy-local-settings.json`、`.agents/mcp_config.json`（含 `cwd` 與 `env.LOCAL_AGENT_CONFIG`）及非破壞性 `.runtime/schedule_queue.json`（`umask 077` 原子建立）；`--cleanup-global` 僅安全移除指向本專案或舊全域目錄的 `~/.local/bin/{agy-daemon,agy-local,llama-local}` symlink，**絕不刪除 `chrome-profile`、`schedule_queue.json` 或 `~/.cache/huggingface`**。
+  - `scripts/install_global.sh` 轉為 deprecated wrapper，直接委派 `scripts/setup_mac.sh`。
+  - `scripts/agy-daemon`、`scripts/agy-local`、`scripts/start_chrome.sh` 全面改以 `$REPO_ROOT` 及 7 項統一環境變數為預設邊界（`.venv/bin/python`、`.runtime/`、`chrome-profile/`、`media_inbox/`、`config/settings.yaml`、`.runtime/agy-local-settings.json`）；強化 `ps -ww` + macOS `/private/*` `--user-data-dir` 個人 Chrome 隔離；`agy-local` 補齊 `<= 0.5s` 4 態 `/health` 判定（要求 `llama_server` 為 `ok`/`healthy`，擋下缺欄 `{"status":"ok"}`）。
+  - `config/settings.yaml` 與 `src/config.py` 預設值全面專案相對化，修正 `BrowserConfig.resolved_profile_dir` 以 `PROJECT_ROOT` 解析，`load_config()` 移除 `GLOBAL_CONFIG_PATH` 自動優先序（避免舊 `~/.local-agent-up/config.yaml` 劫持專案設定），新增 `LOCAL_AGENT_RUNTIME_DIR`、`LOCAL_AGENT_MEDIA_INBOX`、`CHROME_PROFILE_DIR` 環境變數覆寫。
+- **補齊 `social_inspect_media` 權限白名單與根治 `gemini_bridge.py` `ServerName` 誤填 (`T-612`)**：
+  - `.runtime/agy-local-settings.json` 的 `permissions.allow` 補齊全部 5 個唯讀 MCP 工具（含 **`mcp(social_browser/social_inspect_media)`**），保留 5 個寫入／動作工具於 `permissions.ask`。
+  - 修復 `log/Log_premission_denied_20261218.log` 根因：`src/gemini_bridge.py` 的 `extract_system_text()` 截斷時改以 `mcp_match.start() < len(prefix)` 完整保留單一 `<mcp_servers>...</mcp_servers>` 區塊（含開頭標籤中斷邊界零殘片），於 `slim_footer` 明示 `social_inspect_media` 與 `ServerName="social_browser"`；新增 `normalize_mcp_tool_args()` 於非串流 `openai_response_to_gemini()` 與 SSE 串流 `sse_generator()`（含 `alt=json` fallback）雙路徑將 10 個已知工具之誤填／空值 `ServerName` 自動正規化為 `"social_browser"`，不影響未知 MCP 工具且防護非 `dict` `args`／unhashable `ToolName`。
+- **文件與 Prompt 範本同步 (`T-613`)**：更新 `AGENTS.md`、`README.md`、`docs/06_deployment_guide.md`、`.agents/skills/social-browser/SKILL.md` 與 `templates/ig_cosplay_event_post_prompt.md` 為專案自包含路徑，並補齊安全手動遷移既有 `~/.local-agent-up/chrome-profile` 說明。
+
+### 驗證與品質指標 (Verification)
+- **Stage 1 R1–R3 冷讀審查 (`CP-1`)**：乾淨上下文 `W4` 雙批複檢 `REV-S1R2-B1` & `REV-S1R2-B2` 皆 `PASS`（`0 Critical / 0 Important`），涵蓋完整 **`FR-01`~`FR-05`**、`AC-01`~`AC-09`、**`EC-01`~`EC-16`**、`NFR-01`~`NFR-05`。
+- **Stage 2 Gate 2 自動對齊審查 (`T-614`, `CP-2`)**：Round 1 攔截並修復 2 項真實 Important 缺陷（`src/gemini_bridge.py` `<mcp_servers>` 開頭標籤截斷殘片、`scripts/agy-local` `/health` 缺 `llama_server` 誤判 `OK`）與 `umask 077` 原子建檔；Round 2 `REV-S2R2-FIX` 簽核 `PASS`（`0 Critical / 0 Important / 3 Minor`）。
+- **Stage 3A / 3B R1–R3 (`T-615`, `CP-3`, Exit 0)**：更新 `tests/test_native_daemon_cli.py`、`tests/test_guards_and_bridge.py` 與 `docs/03_test_plan.md`（全數隔離於 `tmp_path`，**202 passed, 10 subtests passed**）；`run_stage3b.py --round all` 一次通過（`R1: PASS` 全域 `>= 80%`/核心 `>= 90%`、`R2: PASS` EC `16/16` `100%`、`R3: PASS` 雙跑 `0` Flaky、`0 Open Defects`、`0 Repair Loops`）。
+- **Stage 4 資安掃描 (`CP-4`, Exit 0)**：`0` Secrets、`0` Critical/High/Medium 弱點、`0` 豁免。
+- **Stage 5 專案自包含實測 (`CP-5`)**：
+  - `./scripts/setup_mac.sh --skip-venv` 確認 **`0` 檔案寫入 `~/.local-agent-up/` 與 `~/.local/bin/`**，`.runtime/agy-local-settings.json` / `.agents/mcp_config.json` / `.runtime/schedule_queue.json` 權限皆 `0600`，且精確含 5 `allow`（含 `mcp(social_browser/social_inspect_media)`）/ 5 `ask`。
+  - `./scripts/agy-daemon up` 預設僅啟動本機 Metal `llama-server` (`8080`) + `gemini_bridge` (`8090`)（**`0` Chrome 彈窗**，埠 `9222` 未監聽）；連續 **3 次** `8080/health` & `8090/health` HTTP `200 OK`（`~5ms`）。
+  - 連續 **3 次**專案 `.venv` **10 工具** MCP stdio 交握通過（`count=10`, `max_desc=178 <= 320`）；`social_inspect_media` 直接讀取 `./media_inbox/` 零權限阻擋通過（掃出 `乙醚/1`, `乙醚/2`, `乙醚/3` 共 3 批，單檔 `A7401408.jpg` `gps_stripped=True`, `ILCE-7M4`, `2026:12:12 16:25:04`）。
+  - 實測完成已執行 `./scripts/agy-daemon down` 釋放全部受管 PID 與埠 `8080/8090/9222`（還原啟動前停止狀態）。
+
 ## `[v0.6.0]` — 2026-12-17
 
 ### 新增功能 (Features)
