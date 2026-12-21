@@ -1,6 +1,6 @@
 {
   "schema_version": "2.0",
-  "project_version": "v0.6.0",
+  "project_version": "v0.6.1",
   "execution_mode": "FULL_AUTO",
   "current_stage": "STAGE_2",
   "human_gates": {
@@ -9,115 +9,70 @@
   },
   "tasks": [
     {
-      "task_id": "T-601",
+      "task_id": "T-611",
       "stage": "STAGE_2",
-      "title": "Add carousel limit, inbox depth, and auto-tag config guards",
+      "title": "Converge agy-daemon, agy-local, and start_chrome.sh defaults to project root",
       "worker_role": "W3_CODER",
       "depends_on": [],
       "required_checkpoints": ["CP-1"],
       "isolation": {
         "mode": "GIT_WORKTREE",
         "allowed_paths": [
-          "src/browser/guards.py",
-          "src/config.py",
-          "config/settings.yaml"
-        ],
-        "forbidden_paths": []
-      },
-      "spec_refs": {
-        "fr_ids": ["FR-01"],
-        "ac_ids": ["AC-01"],
-        "ec_ids": ["EC-03", "EC-06"],
-        "nfr_ids": []
-      },
-      "verification_cmd": "/Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m py_compile src/browser/guards.py src/config.py && /Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m pytest tests/test_guards_and_bridge.py -q"
-    },
-    {
-      "task_id": "T-602",
-      "stage": "STAGE_2",
-      "title": "Implement EXIF reader with GPS strip, inbox batch discovery, and verifier updates",
-      "worker_role": "W3_CODER",
-      "depends_on": [],
-      "required_checkpoints": ["CP-1"],
-      "isolation": {
-        "mode": "GIT_WORKTREE",
-        "allowed_paths": [
-          "src/social/exif_reader.py",
-          "src/social/inbox_discovery.py",
-          "src/social/template_engine.py",
-          "src/social/verifier.py"
+          "scripts/agy-daemon",
+          "scripts/agy-local",
+          "scripts/start_chrome.sh"
         ],
         "forbidden_paths": []
       },
       "spec_refs": {
         "fr_ids": ["FR-02"],
-        "ac_ids": ["AC-02", "AC-03"],
-        "ec_ids": [],
-        "nfr_ids": []
+        "ac_ids": ["AC-03", "AC-07", "AC-08"],
+        "ec_ids": ["EC-01", "EC-02", "EC-03", "EC-04", "EC-05", "EC-07", "EC-08", "EC-09", "EC-11", "EC-13"],
+        "nfr_ids": ["NFR-02"]
       },
-      "verification_cmd": "/Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m py_compile src/social/exif_reader.py src/social/inbox_discovery.py src/social/template_engine.py src/social/verifier.py && /Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m pytest tests/test_template_engine.py tests/test_event_and_account_verifier.py -q"
+      "verification_cmd": "bash -n scripts/agy-daemon scripts/agy-local scripts/start_chrome.sh && grep -Fq '.runtime' scripts/agy-daemon && grep -Fq '.venv/bin/python' scripts/agy-daemon && grep -Fq 'LOCAL_AGENT_SETTINGS' scripts/agy-local && grep -Fq 'agy-local-settings.json' scripts/agy-local && grep -Fq 'LOCAL_AGENT_RUNTIME_DIR' scripts/start_chrome.sh && grep -Fq 'chrome-profile' scripts/start_chrome.sh"
     },
     {
-      "task_id": "T-603",
+      "task_id": "T-612",
       "stage": "STAGE_2",
-      "title": "Implement EN/ZH/JA photo auto-tagging and IG account search in Instagram adapter",
+      "title": "Remove global install, add social_inspect_media allowlist, fix config.py and gemini_bridge ServerName",
       "worker_role": "W3_CODER",
-      "depends_on": ["T-601", "T-602"],
+      "depends_on": [],
       "required_checkpoints": ["CP-1"],
       "isolation": {
         "mode": "GIT_WORKTREE",
         "allowed_paths": [
-          "src/platforms/base.py",
-          "src/platforms/instagram.py"
+          "scripts/install_global.sh",
+          "scripts/setup_mac.sh",
+          "config/settings.yaml",
+          "src/config.py",
+          "src/gemini_bridge.py"
         ],
         "forbidden_paths": []
       },
       "spec_refs": {
-        "fr_ids": ["FR-03"],
-        "ac_ids": ["AC-04", "AC-05"],
-        "ec_ids": [],
-        "nfr_ids": []
-      },
-      "verification_cmd": "/Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m py_compile src/platforms/base.py src/platforms/instagram.py && /Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m pytest tests/test_ig_japanese_and_collab.py tests/test_ig_mentions_and_schedule.py -q"
-    },
-    {
-      "task_id": "T-604",
-      "stage": "STAGE_2",
-      "title": "Register social_inspect_media MCP tool and wire search and photo_tag_handles",
-      "worker_role": "W3_CODER",
-      "depends_on": ["T-603"],
-      "required_checkpoints": ["CP-1"],
-      "isolation": {
-        "mode": "GIT_WORKTREE",
-        "allowed_paths": [
-          "src/scheduler/models.py",
-          "src/scheduler/worker.py",
-          "src/mcp_social_server.py"
-        ],
-        "forbidden_paths": []
-      },
-      "spec_refs": {
-        "fr_ids": ["FR-04"],
-        "ac_ids": ["AC-07", "AC-08"],
-        "ec_ids": [],
+        "fr_ids": ["FR-01", "FR-03", "FR-04"],
+        "ac_ids": ["AC-01", "AC-02", "AC-04", "AC-05", "AC-06"],
+        "ec_ids": ["EC-06", "EC-10", "EC-12", "EC-14", "EC-15", "EC-16"],
         "nfr_ids": ["NFR-01"]
       },
-      "verification_cmd": "/Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m py_compile src/scheduler/models.py src/scheduler/worker.py src/mcp_social_server.py && /Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m pytest tests/test_scheduler_store.py tests/test_scheduler_worker.py -q"
+      "verification_cmd": "bash -n scripts/setup_mac.sh scripts/install_global.sh && /Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m py_compile src/config.py src/gemini_bridge.py && /Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m pytest tests/test_guards_and_bridge.py -q"
     },
     {
-      "task_id": "T-605",
+      "task_id": "T-613",
       "stage": "STAGE_2",
-      "title": "Sync SKILL.md, prompt template, README, and deployment guide for v0.6.0",
+      "title": "Sync AGENTS.md, README, deployment guide, SKILL.md, and prompt template to project-scoped paths",
       "worker_role": "W3_CODER",
-      "depends_on": ["T-604"],
+      "depends_on": ["T-611", "T-612"],
       "required_checkpoints": ["CP-1"],
       "isolation": {
         "mode": "GIT_WORKTREE",
         "allowed_paths": [
-          ".agents/skills/social-browser/SKILL.md",
-          "templates/ig_cosplay_event_post_prompt.md",
+          "AGENTS.md",
           "README.md",
-          "docs/06_deployment_guide.md"
+          "docs/06_deployment_guide.md",
+          ".agents/skills/social-browser/SKILL.md",
+          "templates/ig_cosplay_event_post_prompt.md"
         ],
         "forbidden_paths": []
       },
@@ -127,14 +82,14 @@
         "ec_ids": [],
         "nfr_ids": []
       },
-      "verification_cmd": "grep -q 'social_inspect_media' .agents/skills/social-browser/SKILL.md && grep -q 'social_inspect_media' README.md && grep -q 'social_inspect_media' docs/06_deployment_guide.md"
+      "verification_cmd": "grep -Fq './scripts/agy-daemon' README.md && grep -Fq './scripts/agy-local' AGENTS.md && grep -Fq 'social_inspect_media' .agents/skills/social-browser/SKILL.md && grep -Fq 'social_browser' docs/06_deployment_guide.md && grep -Fq './media_inbox/' templates/ig_cosplay_event_post_prompt.md"
     },
     {
-      "task_id": "T-606",
+      "task_id": "T-614",
       "stage": "STAGE_2",
       "title": "Automated Gate 2 alignment review by clean W4 reviewer",
       "worker_role": "W4_REVIEWER_TESTER",
-      "depends_on": ["T-605"],
+      "depends_on": ["T-613"],
       "required_checkpoints": ["CP-1"],
       "isolation": {
         "mode": "MAIN_READ_ONLY",
@@ -147,25 +102,23 @@
       "spec_refs": {
         "fr_ids": ["FR-01", "FR-02", "FR-03", "FR-04", "FR-05"],
         "ac_ids": ["AC-01", "AC-02", "AC-03", "AC-04", "AC-05", "AC-06", "AC-07", "AC-08", "AC-09"],
-        "ec_ids": ["EC-01", "EC-02", "EC-03", "EC-04", "EC-05", "EC-06", "EC-07", "EC-08", "EC-09", "EC-10", "EC-11", "EC-12", "EC-13", "EC-14", "EC-15", "EC-16", "EC-17", "EC-18", "EC-19"],
+        "ec_ids": ["EC-01", "EC-02", "EC-03", "EC-04", "EC-05", "EC-06", "EC-07", "EC-08", "EC-09", "EC-10", "EC-11", "EC-12", "EC-13", "EC-14", "EC-15", "EC-16"],
         "nfr_ids": ["NFR-01", "NFR-02", "NFR-03", "NFR-04", "NFR-05"]
       },
       "verification_cmd": "/Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -c \"import json; d=json.load(open('.scratch/review/stage2_gate_result.json')); assert d['verdict']=='PASS'\""
     },
     {
-      "task_id": "T-607",
+      "task_id": "T-615",
       "stage": "STAGE_3A",
-      "title": "Write v0.6.0 deterministic test suite and update 10-tool MCP assertions",
+      "title": "Update native daemon CLI and guards/bridge tests plus test plan for v0.6.1 EC-01..EC-16",
       "worker_role": "W4_REVIEWER_TESTER",
-      "depends_on": ["T-606"],
+      "depends_on": ["T-614"],
       "required_checkpoints": ["CP-2"],
       "isolation": {
         "mode": "MAIN_READ_ONLY",
         "allowed_paths": [
-          "tests/test_v06_exif_inbox_autotag.py",
-          "tests/test_mcp_schedule_tools.py",
-          "tests/test_mcp_v03_template_verify.py",
           "tests/test_native_daemon_cli.py",
+          "tests/test_guards_and_bridge.py",
           "docs/03_test_plan.md"
         ],
         "forbidden_paths": []
@@ -173,10 +126,10 @@
       "spec_refs": {
         "fr_ids": ["FR-01", "FR-02", "FR-03", "FR-04", "FR-05"],
         "ac_ids": ["AC-01", "AC-02", "AC-03", "AC-04", "AC-05", "AC-06", "AC-07", "AC-08", "AC-09"],
-        "ec_ids": ["EC-01", "EC-02", "EC-03", "EC-04", "EC-05", "EC-06", "EC-07", "EC-08", "EC-09", "EC-10", "EC-11", "EC-12", "EC-13", "EC-14", "EC-15", "EC-16", "EC-17", "EC-18", "EC-19"],
+        "ec_ids": ["EC-01", "EC-02", "EC-03", "EC-04", "EC-05", "EC-06", "EC-07", "EC-08", "EC-09", "EC-10", "EC-11", "EC-12", "EC-13", "EC-14", "EC-15", "EC-16"],
         "nfr_ids": ["NFR-01", "NFR-02", "NFR-03", "NFR-04", "NFR-05"]
       },
-      "verification_cmd": "/Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m pytest tests/test_v06_exif_inbox_autotag.py tests/test_mcp_schedule_tools.py tests/test_mcp_v03_template_verify.py tests/test_native_daemon_cli.py -q"
+      "verification_cmd": "/Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m pytest tests/test_native_daemon_cli.py tests/test_guards_and_bridge.py -q"
     }
   ]
 }

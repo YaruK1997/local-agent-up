@@ -1,22 +1,30 @@
-# EXIF/媒體檢視 MCP、子目錄找 Coser、孫目錄多批次佇列暨照片自動標記計畫 (`v0.6.0`)
+# 取消全域安裝收斂專案邊界、`gemini_bridge` MCP ServerName 防呆與 `social_inspect_media` 權限白名單修復計畫 (`v0.6.1`)
 
-## 1. 模組分層與平行 Worktree DAG (`T-601` ~ `T-607`)
+## 1. 模組分層與平行 Worktree DAG (`T-611` ~ `T-615`)
 
-| Task ID | Batch | Role | Allowed Paths (嚴格互斥) | 核心介面與職責 |
-| :--- | :--- | :--- | :--- | :--- |
-| **`T-601`** | Batch 1 | `W3_CODER` | `src/browser/guards.py`, `src/config.py`, `config/settings.yaml` | `SocialConfig` 新增 `max_carousel_items=10`、`max_photo_tags=20`、`max_inbox_depth=2`、`auto_search_coser=True`、`default_photo_tag_scope="first"`；`MediaGuard` 強化 1~10 張與子／孫目錄防逃逸驗證 |
-| **`T-602`** | Batch 1 | `W3_CODER` | `src/social/exif_reader.py`, `src/social/inbox_discovery.py`, `src/social/template_engine.py`, `src/social/verifier.py` | 實作獨立 EXIF 引擎（GPS 脫敏 + 場次反查）、`<subdir>/<grandchild>` 多批次佇列掃描與查詢詞萃取、`RenderedCaption.photo_tag_handle`、輪播直橫比例警示 |
-| **`T-603`** | Batch 2 | `W3_CODER` | `src/platforms/base.py`, `src/platforms/instagram.py` | 實作 EN/ZH/JA 照片人像自動標記（`first`/`all` + `manual_required` 安全降級）與 `search_accounts(query, limit)` IG 搜尋候選帳號 |
-| **`T-604`** | Batch 2 | `W3_CODER` | `src/scheduler/models.py`, `src/scheduler/worker.py`, `src/mcp_social_server.py` | 註冊第 10 個離線唯讀 MCP 工具 `social_inspect_media`、擴充 `social_read` 支援 `search:` / `inbox_search:`、串接 `photo_tag_handles` / `batch_id`，維持 `10 <= 10` 工具與 `<= 320` 字預算 |
-| **`T-605`** | Batch 3 | `W3_CODER` | `.agents/skills/social-browser/SKILL.md`, `templates/ig_cosplay_event_post_prompt.md`, `README.md`, `docs/06_deployment_guide.md` | 同步 10 工具 MCP、EXIF 檢視、子目錄找人、孫目錄多批次佇列與照片自動標記文件 |
-| **`T-606`** | Gate 2 | `W4_REVIEWER_TESTER` | `docs/02_auto_review.md`, `.scratch/review/stage2_gate_result.json` | 乾淨上下文執行 `prepare-review --stage 2` 自動對齊審查（0 Critical / 0 Important ➔ `CP-2`） |
-| **`T-607`** | Stage 3A | `W4_REVIEWER_TESTER` | `tests/test_v06_exif_inbox_autotag.py`, `tests/test_mcp_schedule_tools.py`, `tests/test_mcp_v03_template_verify.py`, `tests/test_native_daemon_cli.py`, `docs/03_test_plan.md` | 撰寫 `v0.6.0` 全套離線確定性測試（涵蓋全部 19 項邊界條件）並同步既有測試 10 工具斷言 |
+```text
+  [T-611] (Batch 1: CLI & Chrome Scripts)  \
+                                            +--> [T-613] (Batch 2: Docs & Prompts) --> [T-614] (Gate 2 Review) --> [T-615] (Stage 3A Tests)
+  [T-612] (Batch 1: Init, Config & Bridge) /
+```
 
-## 2. 關鍵安全與架構決策
+| Task ID | Batch | Role | Allowed Paths (嚴格互斥，共 `18` 檔) | `spec_refs`（完全對齊 `docs/00_task_dag.json`） | 核心介面與職責 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`T-611`** | Batch 1 | `W3_CODER` | `scripts/agy-daemon`, `scripts/agy-local`, `scripts/start_chrome.sh` | FR `FR-02` \| AC `AC-03, AC-07, AC-08` \| EC `EC-01, EC-02, EC-03, EC-04, EC-05, EC-07, EC-08, EC-09, EC-11, EC-13` \| NFR `NFR-02` | 統一 7 項環境變數預設（含 `SETTINGS_FILE`）改指 `$REPO_ROOT`；匯出環境變數與 `cd "$REPO_ROOT"`；`0.5s` 四態唯讀健康探測、`0` Chrome 預設啟動、嚴格 `--user-data-dir` 隔離、Usage 保留 `"agy-daemon up"` |
+| **`T-612`** | Batch 1 | `W3_CODER` | `scripts/install_global.sh`, `scripts/setup_mac.sh`, `config/settings.yaml`, `src/config.py`, `src/gemini_bridge.py` | FR `FR-01, FR-03, FR-04` \| AC `AC-01, AC-02, AC-04, AC-05, AC-06` \| EC `EC-06, EC-10, EC-12, EC-14, EC-15, EC-16` \| NFR `NFR-01` | 取消全域安裝收斂至 `setup_mac.sh`（`--skip-venv`、`--cleanup-global`、`0600` 收緊、`5` allow / `5` ask）；`install_global.sh` 改 deprecated 轉發；`settings.yaml` 與 `src/config.py` 移除全域劫持、修正 `BrowserConfig.resolved_profile_dir` 並支援 `LOCAL_AGENT_RUNTIME_DIR`；`gemini_bridge.py` 實作 `<mcp_servers>` 三態保留與 `normalize_mcp_tool_args()` 雙路徑正規化 |
+| **`T-613`** | Batch 2 | `W3_CODER` | `AGENTS.md`, `README.md`, `docs/06_deployment_guide.md`, `.agents/skills/social-browser/SKILL.md`, `templates/ig_cosplay_event_post_prompt.md` | FR `FR-05` \| AC `AC-09` \| EC `—` \| NFR `—` | 依各檔專屬準則同步為專案作用域指令與路徑（`./scripts/agy-daemon`、`./scripts/agy-local`、`./scripts/setup_mac.sh --cleanup-global`、`./media_inbox/`、`.agents/mcp_config.json`、`5` allow / `5` ask 含 `social_inspect_media`、`ServerName="social_browser"`）；保留 `AGENTS.md` 路線圖紀律規範 |
+| **`T-614`** | Gate 2 | `W4_REVIEWER_TESTER` | `docs/02_auto_review.md`, `.scratch/review/stage2_gate_result.json` | FR `FR-01..FR-05` \| AC `AC-01..AC-09` \| EC `EC-01..EC-16` \| NFR `NFR-01..NFR-05` | 乾淨上下文執行 `prepare-review --stage 2` 自動對齊審查（目標 `0` Critical / `0` Important ➔ `CP-2`） |
+| **`T-615`** | Stage 3A | `W4_REVIEWER_TESTER` | `tests/test_native_daemon_cli.py`, `tests/test_guards_and_bridge.py`, `docs/03_test_plan.md` | FR `FR-01..FR-05` \| AC `AC-01..AC-09` \| EC `EC-01..EC-16` \| NFR `NFR-01..NFR-05` | 撰寫專案邊界、`--skip-venv`、`--cleanup-global`、`0600` 收緊、`5` allow / `5` ask、全部 `7` 個 `resolved_*`、`LOCAL_AGENT_RUNTIME_DIR` / `LOCAL_AGENT_DATA_DIR`、`gemini_bridge` `<mcp_servers>` 與雙路徑 `ServerName`（含非 `dict` / unhashable 防呆）、`>= 2` 併發寫入與負面 `confirm_token` 測試（覆蓋 `EC-01` ~ `EC-16`） |
 
-1. **精準守住 10 工具預算與零 Chrome 啟動**：
-   - `social_inspect_media` 為第 10 個工具（`10 <= 10`），純本地唯讀透過 `Pillow` 與 `events_calendar.yaml` 運作，不觸發任何 Chrome CDP 連線；IG 搜尋複用既有 `social_read(target="search:..." | "inbox_search:...")`。
-2. **隱私與路徑防線**：
-   - `exif_reader.py` 強制預設剝離 `GPSInfo`（`gps_stripped=True`），並透過 `MediaGuard` 阻擋任何 `..` 或 symlink 逃逸。
-3. **逐批人工核可紅線**：
-   - 孫目錄多批次佇列每批皆獨立產出截圖與專屬 `confirm_token`；IG 搜尋候選帳號嚴禁盲選直接發文。
+## 2. 路徑互斥與追蹤統計
+
+- 任務總數：`5` 項（Batch 1 平行 `2` 項、Batch 2 `1` 項、Gate 2 `1` 項、Stage 3A `1` 項）。
+- 允許修改檔案總數：`3 + 5 + 5 + 2 + 3 = 18` 個唯一檔案，兩兩交集為 `0`。
+- 需求追蹤總數：`FR-01..05`（`5`）、`AC-01..09`（`9`）、`EC-01..16`（`16`）、`NFR-01..05`（`5`），合計 **`35 / 35`（`100%` 覆蓋）**。
+
+## 3. 關鍵安全與架構決策
+
+1. **單一專案邊界與零破壞清理**：`setup_mac.sh` 對全域路徑寫入 `0` 檔；`--cleanup-global` 僅刪目標指向 `<REPO_ROOT>/` 或 `~/.local-agent-up/` 之 `3` 個 symlink，絕不刪 `chrome-profile`、`schedule_queue.json` 或 `~/.cache/huggingface`。
+2. **雙層 MCP ServerName 防呆**：Prompt 層完整保留 `<mcp_servers>...</mcp_servers>` 與 `slim_footer`；Protocol 層於非串流與串流（含 `alt != "sse"` fallback）正規化 `10` 個已知工具且防呆異常型別參數。
+3. **組態單一來源與 `MediaGuard` 一致性**：移除 `GLOBAL_CONFIG_PATH` 自動探索並修正 `BrowserConfig.resolved_profile_dir` 依 `PROJECT_ROOT` 解析，消除舊版 `~/.local-agent-up/config.yaml` 劫持與跨目錄衝突。
+4. **最小權限與個人 Chrome 隔離**：`.runtime/agy-local-settings.json`（`0600`）嚴格區分 `5` allow 與 `5` ask；`down chrome` 與 `start_chrome.sh` 嚴格比對 `--user-data-dir=<resolved CHROME_PROFILE_DIR>`。
