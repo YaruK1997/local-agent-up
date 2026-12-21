@@ -185,7 +185,7 @@ elif llama_l is not None and llama_l not in ("ok", "healthy"):
     print(f"UNHEALTHY|llama_server state={raw_llama!r}")
 elif status_l is not None and status_l != "ok":
     print(f"UNHEALTHY|unexpected status={raw_status!r}")
-elif status_l == "ok" or (bridge_l == "ok" and llama_l in ("ok", "healthy")):
+elif llama_l in ("ok", "healthy") and (status_l == "ok" or bridge_l == "ok"):
     print("OK|")
 else:
     print("UNHEALTHY|missing required health fields")
