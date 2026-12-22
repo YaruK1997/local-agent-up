@@ -341,7 +341,7 @@ class Stage4SecurityScanner:
             })
 
         # 檢查排程佇列檔案最小權限 (必須為 0600)
-        queue_candidates = [Path.home() / ".local-agent-up" / "runtime" / "schedule_queue.json"]
+        queue_candidates = [self.root / ".runtime" / "schedule_queue.json"]
         try:
             if str(self.root) not in sys.path:
                 sys.path.insert(0, str(self.root))
