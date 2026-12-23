@@ -25,8 +25,8 @@
       "spec_refs": {
         "fr_ids": ["FR-01"],
         "ac_ids": ["AC-01", "AC-02"],
-        "ec_ids": ["EC-08", "EC-13"],
-        "nfr_ids": ["NFR-02"]
+        "ec_ids": ["EC-08"],
+        "nfr_ids": []
       },
       "verification_cmd": "/Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m py_compile src/platforms/instagram.py && /Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m pytest tests/test_ig_japanese_and_collab.py tests/test_ig_mentions_and_schedule.py -q"
     },
@@ -48,9 +48,9 @@
         "forbidden_paths": []
       },
       "spec_refs": {
-        "fr_ids": ["FR-02", "FR-04"],
-        "ac_ids": ["AC-03", "AC-04", "AC-05", "AC-08"],
-        "ec_ids": ["EC-01", "EC-02", "EC-03", "EC-04", "EC-05", "EC-06", "EC-09", "EC-10", "EC-11", "EC-14", "EC-15", "EC-16"],
+        "fr_ids": [],
+        "ac_ids": ["AC-03", "AC-04", "AC-05"],
+        "ec_ids": ["EC-02", "EC-05", "EC-11", "EC-15"],
         "nfr_ids": []
       },
       "verification_cmd": "/Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m py_compile src/social/draft_builder.py src/social/inbox_discovery.py src/agent_core.py && /Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m pytest tests/test_v06_exif_inbox_autotag.py tests/test_template_engine.py tests/test_caption_builder.py -q"
@@ -73,9 +73,9 @@
         "forbidden_paths": []
       },
       "spec_refs": {
-        "fr_ids": ["FR-03", "FR-05"],
-        "ac_ids": ["AC-06", "AC-07", "AC-08"],
-        "ec_ids": ["EC-03", "EC-04", "EC-05", "EC-06", "EC-07", "EC-12", "EC-13", "EC-14", "EC-16"],
+        "fr_ids": ["FR-03"],
+        "ac_ids": ["AC-06", "AC-07"],
+        "ec_ids": [],
         "nfr_ids": ["NFR-01"]
       },
       "verification_cmd": "/Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m py_compile src/mcp_social_server.py && /Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m pytest tests/test_guards_and_bridge.py tests/test_mcp_schedule_tools.py tests/test_mcp_v03_template_verify.py -q"
