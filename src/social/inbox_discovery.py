@@ -244,6 +244,65 @@ def _build_batch(
     )
 
 
+def _scan_grandchild_dir(
+    *,
+    subdir_name: str,
+    gc_dir: Path,
+    inbox_root: Path,
+    exts: set[str],
+    calendar_path: Path | str | None,
+    include_camera_exif: bool,
+    max_depth: int,
+    max_carousel_items: int,
+    query_info: dict[str, Any],
+    candidates: list[dict[str, Any]],
+    parent_has_meta: bool,
+    batches: list[PostBatch],
+    empty_batch_skipped: list[str],
+    max_depth_exceeded_warnings: list[str],
+) -> None:
+    if max_depth < 2:
+        max_depth_exceeded_warnings.append(f"{subdir_name}/{gc_dir.name}")
+        return
+
+    gc_children = sorted(
+        (c for c in gc_dir.iterdir() if not c.name.startswith(".")),
+        key=lambda p: p.name,
+    )
+    gc_media: list[Path] = []
+    gc_has_meta = parent_has_meta
+    for gc_child in gc_children:
+        resolved_gc_child = _assert_inside_inbox(gc_child, inbox_root)
+        if gc_child.name == _BATCH_META_FILENAME:
+            gc_has_meta = gc_has_meta or resolved_gc_child.is_file()
+            continue
+        if resolved_gc_child.is_dir():
+            max_depth_exceeded_warnings.append(
+                f"{subdir_name}/{gc_dir.name}/{gc_child.name}"
+            )
+        elif resolved_gc_child.is_file() and gc_child.suffix.lower() in exts:
+            gc_media.append(resolved_gc_child)
+
+    if gc_media:
+        batches.append(
+            _build_batch(
+                inbox_root=inbox_root,
+                batch_id=f"{subdir_name}/{gc_dir.name}",
+                subdir_name=subdir_name,
+                grandchild_name=gc_dir.name,
+                media_files=gc_media,
+                query_info=query_info,
+                candidates=candidates,
+                calendar_path=calendar_path,
+                include_camera_exif=include_camera_exif,
+                max_carousel_items=max_carousel_items,
+                has_batch_meta=gc_has_meta,
+            )
+        )
+    else:
+        empty_batch_skipped.append(f"{subdir_name}/{gc_dir.name}")
+
+
 def _scan_subdir(
     *,
     subdir: Path,
@@ -318,46 +377,22 @@ def _scan_subdir(
         )
 
     for gc_dir in child_dirs:
-        if max_depth < 2:
-            max_depth_exceeded_warnings.append(f"{subdir.name}/{gc_dir.name}")
-            continue
-
-        gc_children = sorted(
-            (c for c in gc_dir.iterdir() if not c.name.startswith(".")),
-            key=lambda p: p.name,
+        _scan_grandchild_dir(
+            subdir_name=subdir.name,
+            gc_dir=gc_dir,
+            inbox_root=inbox_root,
+            exts=exts,
+            calendar_path=calendar_path,
+            include_camera_exif=include_camera_exif,
+            max_depth=max_depth,
+            max_carousel_items=max_carousel_items,
+            query_info=query_info,
+            candidates=candidates,
+            parent_has_meta=parent_has_meta,
+            batches=batches,
+            empty_batch_skipped=empty_batch_skipped,
+            max_depth_exceeded_warnings=max_depth_exceeded_warnings,
         )
-        gc_media: list[Path] = []
-        gc_has_meta = parent_has_meta
-        for gc_child in gc_children:
-            resolved_gc_child = _assert_inside_inbox(gc_child, inbox_root)
-            if gc_child.name == _BATCH_META_FILENAME:
-                gc_has_meta = gc_has_meta or resolved_gc_child.is_file()
-                continue
-            if resolved_gc_child.is_dir():
-                max_depth_exceeded_warnings.append(
-                    f"{subdir.name}/{gc_dir.name}/{gc_child.name}"
-                )
-            elif resolved_gc_child.is_file() and gc_child.suffix.lower() in exts:
-                gc_media.append(resolved_gc_child)
-
-        if gc_media:
-            batches.append(
-                _build_batch(
-                    inbox_root=inbox_root,
-                    batch_id=f"{subdir.name}/{gc_dir.name}",
-                    subdir_name=subdir.name,
-                    grandchild_name=gc_dir.name,
-                    media_files=gc_media,
-                    query_info=query_info,
-                    candidates=candidates,
-                    calendar_path=calendar_path,
-                    include_camera_exif=include_camera_exif,
-                    max_carousel_items=max_carousel_items,
-                    has_batch_meta=gc_has_meta,
-                )
-            )
-        else:
-            empty_batch_skipped.append(f"{subdir.name}/{gc_dir.name}")
 
 
 def discover_inbox_batches(
@@ -442,19 +477,50 @@ def discover_inbox_batches(
                         max_depth_exceeded_warnings=max_depth_exceeded_warnings,
                     )
         else:
-            _scan_subdir(
-                subdir=resolved_target,
-                inbox_root=inbox_root,
-                exts=exts,
-                calendar_path=calendar_path,
-                known_handles_path=known_handles_path,
-                include_camera_exif=include_camera_exif,
-                max_depth=max_depth,
-                max_carousel_items=max_carousel_items,
-                batches=batches,
-                empty_batch_skipped=empty_batch_skipped,
-                max_depth_exceeded_warnings=max_depth_exceeded_warnings,
-            )
+            rel = resolved_target.relative_to(inbox_root)
+            if len(rel.parts) >= 2:
+                subdir_name = rel.parts[0]
+                grandchild_name = rel.parts[1]
+                subdir_path = inbox_root / subdir_name
+                gc_dir = subdir_path / grandchild_name
+                parent_meta = _assert_inside_inbox(
+                    subdir_path / _BATCH_META_FILENAME, inbox_root
+                )
+                parent_has_meta = parent_meta.is_file()
+                query_info = extract_coser_query(subdir_name)
+                candidates = match_known_handles(
+                    query_info["coser_search_query"], known_handles_path
+                )
+                _scan_grandchild_dir(
+                    subdir_name=subdir_name,
+                    gc_dir=gc_dir,
+                    inbox_root=inbox_root,
+                    exts=exts,
+                    calendar_path=calendar_path,
+                    include_camera_exif=include_camera_exif,
+                    max_depth=max_depth,
+                    max_carousel_items=max_carousel_items,
+                    query_info=query_info,
+                    candidates=candidates,
+                    parent_has_meta=parent_has_meta,
+                    batches=batches,
+                    empty_batch_skipped=empty_batch_skipped,
+                    max_depth_exceeded_warnings=max_depth_exceeded_warnings,
+                )
+            else:
+                _scan_subdir(
+                    subdir=resolved_target,
+                    inbox_root=inbox_root,
+                    exts=exts,
+                    calendar_path=calendar_path,
+                    known_handles_path=known_handles_path,
+                    include_camera_exif=include_camera_exif,
+                    max_depth=max_depth,
+                    max_carousel_items=max_carousel_items,
+                    batches=batches,
+                    empty_batch_skipped=empty_batch_skipped,
+                    max_depth_exceeded_warnings=max_depth_exceeded_warnings,
+                )
     else:
         entries = sorted(
             (p for p in inbox_root.iterdir() if not p.name.startswith(".")),

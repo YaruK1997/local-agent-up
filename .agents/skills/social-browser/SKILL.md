@@ -20,7 +20,7 @@ When calling `call_mcp_tool` for any of the 10 social/browser tools, **ALWAYS se
    - Home feed: `social_read(target="feed", limit=5)`
    - Specific profile: `social_read(target="@username", limit=5)`
    - Specific post/comments: `social_read(target="https://www.instagram.com/p/...", limit=5)`
-   - Default Coser candidate lookup (`v0.6.0`): `social_read(target="inbox_search:<subdir>", limit=5)` (derives the search query from `<subdir>` name) or `social_read(target="search:<query>", limit=5)` (merges `known_handles.yaml` + IG search). Always confirm the candidate handle with the user via `/grill-me` — **never blind-pick**.
+   - Default Coser candidate lookup (`v0.6.0`): `social_read(target="inbox_search:<subdir>", limit=5)` (derives the search query from `<subdir>` name) or `social_read(target="search:<query>", limit=5)` (merges `config/known_handles.local.yaml`, copied from `config/known_handles.yaml.example`, + IG search). Always confirm the candidate handle with the user via `/grill-me` — **never blind-pick**.
    - For arbitrary page exploration on allowed domains, use `browser_open`, `browser_snapshot`, `browser_act`, and `browser_screenshot`.
 
 3. **Two-Stage Safe Post Upload & Scheduling (Human-in-the-Loop)**:

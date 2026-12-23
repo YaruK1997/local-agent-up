@@ -27,10 +27,10 @@ IG_HOME_URL = "https://www.instagram.com/"
 CREATE_LABELS = ["New post", "Create", "新貼文", "建立", "作成", "新規投稿", "新しい投稿"]
 # Exact Japanese sidebar selectors to avoid loose has-text("投稿") matching "再投稿" / "投稿をシェア".
 JA_CREATE_SELECTORS = [
-    'svg[aria-label="投稿"]',
     'a[aria-label="投稿"]',
     '[role="link"][aria-label="投稿"]',
     '[role="link"]:has(svg[aria-label="投稿"])',
+    'svg[aria-label="投稿"]',
 ]
 POST_SUBMENU_LABELS = ["Post", "貼文", "投稿"]
 NEXT_LABELS = ["Next", "下一步", "次へ"]
@@ -92,10 +92,10 @@ TAG_SEARCH_PLACEHOLDERS = [
 CAROUSEL_NEXT_LABELS = ["Next", "下一張", "次へ"]
 SEARCH_NAV_LABELS = ["Search", "搜尋", "検索"]
 JA_SEARCH_NAV_SELECTORS = [
-    'svg[aria-label="検索"]',
     'a[aria-label="検索"]',
     '[role="link"][aria-label="検索"]',
     '[role="link"]:has(svg[aria-label="検索"])',
+    'svg[aria-label="検索"]',
 ]
 TAG_SEARCH_INPUT_SELECTORS = [
     *[f'input[placeholder*="{p}" i]' for p in TAG_SEARCH_PLACEHOLDERS],

@@ -46,7 +46,7 @@
 | `day` | 必填 | `int`（`1`–`31`） | 圖片 EXIF `DateTimeOriginal` ➔ `events_calendar.yaml` | 若無 EXIF 或與場次跨日，詢問實際活動日 |
 | `event_code` | 必填 | `str`（`^[A-Za-z]{1,8}[0-9]{1,4}$`，如 `FF47`） | 依日期反查 `events_calendar.yaml` 或檔名比對 | 列出該月份／年度候選場次請使用者選擇 |
 | `day_num` | 必填 | `int`（`1`/`2`/`3`...） | 依 `(event_code, date)` 對照 `events_calendar.yaml` | 若日期不在場次表內，詢問對應 `DayN` |
-| `coser_handle` | 必填 | `str`（**不含前導 `@`**，`^[A-Za-z0-9._]{1,30}$`） | **預設自動以 `media_inbox/<子目錄名稱>` 搜尋 IG Top-5 候選**（並優先比對 `known_handles.yaml`） | 列出 Top-5 候選由 `/grill-me` 人工擇定（嚴禁盲選），並驗真 |
+| `coser_handle` | 必填 | `str`（**不含前導 `@`**，`^[A-Za-z0-9._]{1,30}$`） | **預設自動以 `media_inbox/<子目錄名稱>` 搜尋 IG Top-5 候選**（並優先比對 `config/known_handles.local.yaml`，複製自 `config/known_handles.yaml.example`） | 列出 Top-5 候選由 `/grill-me` 人工擇定（嚴禁盲選），並驗真 |
 | `extra_hashtags` | 選填 | `list[str]`（預設 `[]`，總標籤 `<= 30`） | 預設 `[]` | 詢問是否追加角色／作品標籤（無則略過） |
 | `collaborator` | 選填 | `str`（預設 `"yaru_tsukumo"`） | 範本預設 `"yaru_tsukumo"` | 僅於使用者欲更改或關閉協作者時修改 |
 | `photo_tag_handle` | 選填 | `str \| null`（**預設對齊 `coser_handle`**） | **預設自動帶入已確認的 `coser_handle`**（除非顯式關閉） | 僅於欲停用或改標其他帳號時覆寫（自動標記於照片上，失敗時降級回報 `manual_required`） |
@@ -75,7 +75,7 @@
    - 先呼叫本機唯讀 MCP 工具 `social_inspect_media(path=None, include_camera_exif=True, include_draft_preview=True, auto_search_ig=False)`（`ServerName="social_browser"`）離線掃描 `./media_inbox/` 及其 `<子目錄>/<孫目錄>`，讀取 EXIF 拍攝時間／相機鏡頭／解析度／直橫比例（自動脫敏 GPS）、反查 `config/events_calendar.yaml`、並合併雙層 `batch_meta.yaml`（`<subdir>/` 共享欄位 + `<subdir>/<grandchild>/` 單批覆寫；已知帳號可參考 `config/known_handles.yaml.example` 複製為 gitignored `config/known_handles.local.yaml`）。
    - **可選離線落地草稿**：需先檢視可審閱草稿檔時，呼叫 `social_stage_post(..., dry_run=True)`（免開 Chrome、免上傳、零 `confirm_token`，驗證通過後以 `0600` 原子寫入 `./.runtime/drafts/<slug>.{json,md}`）。
    - **孫目錄多批次判定**：若 `<子目錄名稱>/` 內包含**孫目錄（`<子目錄>/<孫目錄>/`）**，請將每個孫目錄判定為**獨立貼文批次（Batch #1, #2, ...）**並依名稱排序建立處理佇列（同子目錄下的批次共享確認後的 `coser_handle`，但各自擁有獨立圖片清單 1~10 張、獨立 EXIF/場次檢查、獨立 `extra_hashtags` 與錯開的 `schedule_at`）。
-   - **預設以 `<子目錄名稱>` 查詢候選 Coser**：若未顯式指定 `coser_handle` 且照片位於子目錄中，呼叫 `social_read(target="inbox_search:<子目錄>", limit=5)`（自動剝離日期與場次字樣並優先比對 `config/known_handles.yaml`）取得 Top-5 候選帳號清單（嚴禁自行盲選）。
+   - **預設以 `<子目錄名稱>` 查詢候選 Coser**：若未顯式指定 `coser_handle` 且照片位於子目錄中，呼叫 `social_read(target="inbox_search:<子目錄>", limit=5)`（自動剝離日期與場次字樣並優先比對 `config/known_handles.local.yaml`，複製自 `config/known_handles.yaml.example`）取得 Top-5 候選帳號清單（嚴禁自行盲選）。
    - 預設啟用 `photo_tag_handle`（自動對齊確認後的 `coser_handle`，預設 `photo_tag_scope="first"`，失敗時回報 `manual_required`）、`collaborator="yaru_tsukumo"`、`aspect_ratio="original"` 與 `schedule_mode="ig_native"`。
    - 彙整一張「批次佇列清單 ＋ EXIF 與已自動查得參數 vs 缺漏／待確認參數（含 Top-5 候選 Coser）」對照表。
 
