@@ -23,13 +23,19 @@ from src.platforms.instagram import InstagramWebAdapter
 from src.scheduler.models import JobStatus, ScheduleJob, parse_schedule_time
 from src.scheduler.store import ScheduleStore
 from src.social.caption_builder import build_caption, validate_and_normalize_mention
+from src.social.draft_builder import (
+    build_batch_draft,
+    compute_staggered_schedule,
+    load_batch_meta,
+    save_draft_bundle,
+)
 from src.social.exif_reader import inspect_image_exif
 from src.social.inbox_discovery import (
     discover_inbox_batches,
     extract_coser_query,
     match_known_handles,
 )
-from src.social.template_engine import TemplateRenderResult, render_template
+from src.social.template_engine import TemplateRenderResult, load_template, render_template
 from src.social.verifier import VerificationReport, run_pre_stage_verification
 
 cfg = load_config()
@@ -83,6 +89,76 @@ def _serialize_job(job: ScheduleJob) -> dict[str, Any]:
     if data.get("confirm_token"):
         data["confirm_token"] = "[REDACTED]"
     return data
+
+
+def _derive_meta_dirs(target_path: Path, inbox_dir: Path) -> tuple[str | None, str | None]:
+    """Return (subdir, grandchild) names for target_path relative to inbox_dir."""
+    rel = target_path.resolve().relative_to(inbox_dir.resolve())
+    parts = rel.parent.parts
+    if not parts:
+        return None, None
+    if len(parts) == 1:
+        return parts[0], None
+    return parts[0], parts[1]
+
+
+async def _run_optional_ig_search_for_drafts(
+    pairs: list[tuple[dict[str, Any], dict[str, Any]]],
+) -> None:
+    """Optionally query Top-5 IG accounts via existing CDP only for unresolved drafts."""
+    cdp_checked = False
+    cdp_ok = False
+    stop_search = False
+    adapter: SocialPlatformAdapter | None = None
+
+    for batch, draft in pairs:
+        if draft.get("coser_handle") or draft.get("known_handle_candidates"):
+            continue
+        query = str(batch.get("coser_search_query") or "").strip()
+        if not query or stop_search:
+            continue
+
+        if not cdp_checked:
+            cdp_checked = True
+            cdp_ok = await controller.is_cdp_reachable()
+
+        if not cdp_ok:
+            draft["ig_search_status"] = "cdp_unreachable"
+            draft["ig_candidates"] = []
+            continue
+
+        try:
+            if adapter is None:
+                adapter = _get_adapter(cfg.social.default_platform)
+            ig_res = await adapter.search_accounts(query=query, limit=5)
+        except Exception as exc:
+            draft["ig_search_status"] = "error"
+            draft["ig_search_error"] = str(exc)
+            draft["ig_candidates"] = []
+            stop_search = True
+            continue
+
+        ig_status = str(
+            ig_res.get("search_status") or ig_res.get("status") or ""
+        ).strip().lower()
+        if ig_status in ("login_required", "human_verification_required"):
+            draft["ig_search_status"] = ig_status
+            draft["ig_candidates"] = []
+            if "screenshot_path" in ig_res:
+                draft["ig_search_screenshot_path"] = ig_res["screenshot_path"]
+            stop_search = True
+            continue
+
+        candidates = [
+            dict(c) for c in (ig_res.get("candidates") or [])[:5] if isinstance(c, dict)
+        ]
+        draft["ig_candidates"] = candidates
+        draft["ig_search_status"] = ig_status or ("ok" if candidates else "no_results")
+        if candidates:
+            draft["needs_confirm"] = True
+            draft["ready_to_stage"] = False
+            if draft.get("status") == "ready":
+                draft["status"] = "needs_confirm"
 
 
 @mcp.tool()
@@ -160,13 +236,36 @@ async def browser_screenshot(
 async def social_inspect_media(
     path: str | None = None,
     include_camera_exif: bool = True,
+    include_draft_preview: bool = False,
+    template_id: str | None = None,
+    auto_search_ig: bool = False,
+    schedule_start: str | None = None,
+    schedule_interval_hours: float | None = None,
 ) -> str:
-    """Inspect media_inbox/ offline (no Chrome): read GPS-stripped EXIF, match event calendar dates, and discover subdir/grandchild post batches with aspect warnings."""
+    """Inspect media_inbox/ offline (no Chrome): GPS-stripped EXIF, event calendar match, subdir/grandchild batches, and optional read-only draft preview (auto_search_ig connects existing CDP only)."""
     try:
         guard = MediaGuard(cfg)
         inbox_dir = guard.inbox_dir
         calendar_path = cfg.verification.resolved_events_calendar_path()
         known_handles_path = cfg.verification.resolved_known_handles_path()
+        templates_dir = cfg.verification.resolved_templates_dir()
+        tz = cfg.scheduler.default_timezone
+
+        explicit_overrides: dict[str, Any] = {}
+        if include_draft_preview:
+            if (schedule_start is not None) != (schedule_interval_hours is not None):
+                raise GuardError(
+                    "schedule_start and schedule_interval_hours must be provided together."
+                )
+            if schedule_start is not None and schedule_interval_hours is not None:
+                compute_staggered_schedule(
+                    schedule_start, schedule_interval_hours, [], timezone_name=tz
+                )
+                explicit_overrides["schedule_start"] = schedule_start
+                explicit_overrides["schedule_interval_hours"] = schedule_interval_hours
+            if template_id is not None:
+                load_template(template_id, templates_dir=templates_dir)
+                explicit_overrides["template_id"] = template_id
 
         if path is not None:
             target = guard.validate_inbox_subpath(path)
@@ -176,30 +275,67 @@ async def social_inspect_media(
                     calendar_path=calendar_path,
                     include_camera_exif=include_camera_exif,
                 )
-                return _json_reply(
-                    {
-                        "status": "ok",
-                        "mode": "single_file",
-                        "file": str(target),
-                        "exif": exif_info,
-                        "gps_stripped": True,
+                reply: dict[str, Any] = {
+                    "status": "ok",
+                    "mode": "single_file",
+                    "file": str(target),
+                    "exif": exif_info,
+                    "gps_stripped": True,
+                }
+                if include_draft_preview:
+                    subdir, grandchild = _derive_meta_dirs(target, inbox_dir)
+                    batch_meta = load_batch_meta(
+                        subdir,
+                        grandchild,
+                        inbox_dir,
+                        templates_dir=templates_dir,
+                        timezone_name=tz,
+                    )
+                    derived_id = (
+                        f"{subdir}/{grandchild}"
+                        if (subdir and grandchild)
+                        else (subdir or target.stem)
+                    )
+                    query_meta = (
+                        extract_coser_query(subdir)
+                        if subdir
+                        else {"coser_search_query": ""}
+                    )
+                    known_candidates = match_known_handles(
+                        query_meta["coser_search_query"], known_handles_path
+                    )
+                    rel_file = target.resolve().relative_to(inbox_dir.resolve()).as_posix()
+                    pseudo_batch: dict[str, Any] = {
+                        "batch_id": derived_id,
+                        "media_paths": [rel_file],
+                        "coser_search_query": query_meta["coser_search_query"],
+                        "known_handle_candidates": known_candidates,
+                        "matched_event": exif_info.get("matched_event"),
+                        "exif_summary": [exif_info],
                     }
-                )
-            batch_data = discover_inbox_batches(
-                inbox_dir=inbox_dir,
-                target_path=str(target),
-                allowed_extensions=set(cfg.social.allowed_media_extensions),
-                calendar_path=calendar_path,
-                known_handles_path=known_handles_path,
-                include_camera_exif=include_camera_exif,
-                max_depth=cfg.social.max_inbox_depth,
-                max_carousel_items=cfg.social.max_carousel_items,
-            )
-            return _json_reply({"status": "ok", "mode": "inbox_batches", **batch_data})
+                    draft = build_batch_draft(
+                        batch=pseudo_batch,
+                        batch_meta=batch_meta,
+                        explicit_overrides=explicit_overrides or None,
+                        known_handles_path=known_handles_path,
+                        calendar_path=calendar_path,
+                        templates_dir=templates_dir,
+                        max_carousel_items=cfg.social.max_carousel_items,
+                        include_camera_exif=include_camera_exif,
+                        timezone_name=tz,
+                    )
+                    draft.pop("confirm_token", None)
+                    if auto_search_ig:
+                        await _run_optional_ig_search_for_drafts([(pseudo_batch, draft)])
+                    reply["draft_preview"] = draft
+                return _json_reply(reply)
+            target_arg: str | None = str(target)
+        else:
+            target_arg = None
 
         batch_data = discover_inbox_batches(
             inbox_dir=inbox_dir,
-            target_path=None,
+            target_path=target_arg,
             allowed_extensions=set(cfg.social.allowed_media_extensions),
             calendar_path=calendar_path,
             known_handles_path=known_handles_path,
@@ -207,6 +343,65 @@ async def social_inspect_media(
             max_depth=cfg.social.max_inbox_depth,
             max_carousel_items=cfg.social.max_carousel_items,
         )
+        if include_draft_preview:
+            batches: list[dict[str, Any]] = list(batch_data.get("batches") or [])
+            metas: list[dict[str, Any]] = []
+            stagger_groups: dict[tuple[str, str, float], list[str]] = {}
+
+            for batch in batches:
+                subdir_name = batch.get("subdir_name")
+                grandchild_name = batch.get("grandchild_name")
+                meta = load_batch_meta(
+                    subdir_name,
+                    grandchild_name,
+                    inbox_dir,
+                    templates_dir=templates_dir,
+                    timezone_name=tz,
+                )
+                metas.append(meta)
+                eff_start = (
+                    schedule_start
+                    if schedule_start is not None
+                    else meta.get("schedule_start")
+                )
+                eff_interval = (
+                    schedule_interval_hours
+                    if schedule_interval_hours is not None
+                    else meta.get("schedule_interval_hours")
+                )
+                if eff_start is not None and eff_interval is not None:
+                    group_key = (str(subdir_name or ""), str(eff_start), float(eff_interval))
+                    stagger_groups.setdefault(group_key, []).append(str(batch["batch_id"]))
+
+            stagger_map: dict[str, str] = {}
+            for (_subdir, grp_start, grp_interval), grp_ids in stagger_groups.items():
+                stagger_map.update(
+                    compute_staggered_schedule(
+                        grp_start, grp_interval, grp_ids, timezone_name=tz
+                    )
+                )
+
+            draft_pairs: list[tuple[dict[str, Any], dict[str, Any]]] = []
+            for batch, meta in zip(batches, metas):
+                draft = build_batch_draft(
+                    batch=batch,
+                    batch_meta=meta,
+                    explicit_overrides=explicit_overrides or None,
+                    known_handles_path=known_handles_path,
+                    calendar_path=calendar_path,
+                    templates_dir=templates_dir,
+                    stagger_schedule_at=stagger_map.get(str(batch["batch_id"])),
+                    max_carousel_items=cfg.social.max_carousel_items,
+                    include_camera_exif=include_camera_exif,
+                    timezone_name=tz,
+                )
+                draft.pop("confirm_token", None)
+                batch["draft_preview"] = draft
+                draft_pairs.append((batch, draft))
+
+            if auto_search_ig:
+                await _run_optional_ig_search_for_drafts(draft_pairs)
+
         return _json_reply({"status": "ok", "mode": "inbox_batches", **batch_data})
     except Exception as exc:
         return _json_reply({"status": "error", "error": str(exc)})
@@ -324,16 +519,16 @@ async def social_read(
 async def social_stage_post(
     media_paths: list[str],
     caption: str = "",
-    aspect_ratio: str = "original",
+    aspect_ratio: str | None = None,
     alt_text: str | None = None,
     location: str | None = None,
     platform: str = "instagram",
     hashtags: list[str] | None = None,
-    hashtag_placement: str = "block",
+    hashtag_placement: str | None = None,
     mentions: list[str] | None = None,
-    mention_mode: str = "typeahead",
+    mention_mode: str | None = None,
     schedule_at: str | None = None,
-    schedule_mode: str = "local_queue",
+    schedule_mode: str | None = None,
     template_id: str | None = None,
     template_vars: dict[str, Any] | None = None,
     collaborator: str | None = None,
@@ -341,8 +536,165 @@ async def social_stage_post(
     photo_tag_handles: list[str] | None = None,
     photo_tag_scope: str | None = None,
     batch_id: str | None = None,
+    dry_run: bool = False,
 ) -> str:
-    """Stage a post (or template_id) with media_inbox/ files, hashtags, @mentions, collaborator, photo_tag_handles, pre-stage verify, and schedule_at. Returns preview and confirm_token."""
+    """Stage a post (or template_id) from media_inbox/ with tags, @mentions, collab, photo_tag_handles, verify, schedule_at, or dry_run=True (offline 0600 draft, no Chrome/token)."""
+    if dry_run:
+        try:
+            if not media_paths:
+                raise GuardError("media_paths must not be empty.")
+            media_guard = MediaGuard(cfg)
+            inbox_dir = media_guard.inbox_dir
+            allowed_exts = {e.lower() for e in cfg.social.allowed_media_extensions}
+            validated_paths: list[Path] = []
+            for raw_path in media_paths:
+                target = media_guard.validate_inbox_subpath(raw_path)
+                if not target.exists() or not target.is_file():
+                    raise GuardError(f"Media file not found inside media_inbox: {raw_path}")
+                if target.suffix.lower() not in allowed_exts:
+                    raise GuardError(
+                        f"Unsupported media extension {target.suffix!r} for {raw_path}."
+                    )
+                validated_paths.append(target)
+
+            subdir, grandchild = _derive_meta_dirs(validated_paths[0], inbox_dir)
+            tz = cfg.scheduler.default_timezone
+            templates_dir = cfg.verification.resolved_templates_dir()
+            calendar_path = cfg.verification.resolved_events_calendar_path()
+            known_handles_path = cfg.verification.resolved_known_handles_path()
+
+            batch_meta = load_batch_meta(
+                subdir,
+                grandchild,
+                inbox_dir,
+                templates_dir=templates_dir,
+                timezone_name=tz,
+            )
+
+            explicit_overrides: dict[str, Any] = {}
+            if isinstance(template_vars, dict):
+                for key in (
+                    "year",
+                    "month_abbr",
+                    "day",
+                    "event_code",
+                    "day_num",
+                    "coser_handle",
+                    "extra_hashtags",
+                    "collaborator",
+                    "photo_tag_handle",
+                ):
+                    if key in template_vars:
+                        explicit_overrides[key] = template_vars[key]
+
+            if template_id is not None:
+                explicit_overrides["template_id"] = template_id
+            if aspect_ratio is not None:
+                explicit_overrides["aspect_ratio"] = aspect_ratio
+            if schedule_mode is not None:
+                explicit_overrides["schedule_mode"] = schedule_mode
+            if schedule_at is not None:
+                explicit_overrides["schedule_at"] = schedule_at
+            if photo_tag_scope is not None:
+                explicit_overrides["photo_tag_scope"] = photo_tag_scope
+            if collaborator is not None:
+                explicit_overrides["collaborator"] = collaborator
+            if photo_tag_handles is not None:
+                norm_tags: list[str] = []
+                seen_tags: set[str] = set()
+                for raw_tag in photo_tag_handles:
+                    norm_tag = validate_and_normalize_mention(raw_tag).lstrip("@")
+                    tkey = norm_tag.lower()
+                    if tkey not in seen_tags:
+                        seen_tags.add(tkey)
+                        norm_tags.append(norm_tag)
+                if len(norm_tags) > cfg.social.max_photo_tags:
+                    raise GuardError(
+                        f"Too many photo_tag_handles ({len(norm_tags)}); "
+                        f"maximum allowed is {cfg.social.max_photo_tags}."
+                    )
+                explicit_overrides["photo_tag_handle"] = norm_tags[0] if norm_tags else ""
+            if hashtags is not None and "extra_hashtags" not in explicit_overrides:
+                explicit_overrides["extra_hashtags"] = list(hashtags)
+
+            derived_batch_id = (
+                f"{subdir}/{grandchild}"
+                if (subdir and grandchild)
+                else (subdir or validated_paths[0].stem)
+            )
+            eff_batch_id = (
+                batch_id if (batch_id is not None and batch_id != "") else derived_batch_id
+            )
+            query_meta = (
+                extract_coser_query(subdir) if subdir else {"coser_search_query": ""}
+            )
+            known_candidates = match_known_handles(
+                query_meta["coser_search_query"], known_handles_path
+            )
+            resolved_media_paths = [str(p) for p in validated_paths]
+            batch_ctx: dict[str, Any] = {
+                "batch_id": eff_batch_id,
+                "media_paths": resolved_media_paths,
+                "coser_search_query": query_meta["coser_search_query"],
+                "known_handle_candidates": known_candidates,
+            }
+
+            draft = build_batch_draft(
+                batch=batch_ctx,
+                media_paths=resolved_media_paths,
+                batch_id=eff_batch_id,
+                batch_meta=batch_meta,
+                explicit_overrides=explicit_overrides or None,
+                known_handles_path=known_handles_path,
+                calendar_path=calendar_path,
+                templates_dir=templates_dir,
+                max_carousel_items=cfg.social.max_carousel_items,
+                include_camera_exif=True,
+                timezone_name=tz,
+            )
+            draft.pop("confirm_token", None)
+
+            if draft["status"] == "invalid" or draft["exceeds_carousel_limit"]:
+                err_msg = (
+                    "; ".join(draft["validation_errors"])
+                    if draft["validation_errors"]
+                    else (
+                        f"Batch has {draft['media_count']} media items, exceeding "
+                        f"carousel limit of {cfg.social.max_carousel_items}."
+                    )
+                )
+                return _json_reply(
+                    {
+                        "status": "error",
+                        "dry_run": True,
+                        "error": err_msg,
+                        "validation_errors": draft["validation_errors"],
+                        "exceeds_carousel_limit": draft["exceeds_carousel_limit"],
+                        "ready_to_stage": False,
+                    }
+                )
+
+            drafts_dir = cfg.scheduler.resolved_queue_file().parent / "drafts"
+            saved = save_draft_bundle(draft, drafts_dir)
+            return _json_reply(
+                {
+                    "status": "draft_saved",
+                    "dry_run": True,
+                    "draft_saved": True,
+                    "batch_id": draft["batch_id"],
+                    "draft_status": draft["status"],
+                    "ready_to_stage": draft["ready_to_stage"],
+                    "needs_confirm": draft["needs_confirm"],
+                    "missing_fields": draft["missing_fields"],
+                    "warnings": draft["warnings"],
+                    "suggested_coser_handle": draft["suggested_coser_handle"],
+                    "draft_files": saved,
+                    "draft": draft,
+                }
+            )
+        except Exception as exc:
+            return _json_reply({"status": "error", "dry_run": True, "error": str(exc)})
+
     try:
         adapter = _get_adapter(platform)
 
@@ -350,9 +702,10 @@ async def social_stage_post(
         eff_caption = caption
         eff_hashtags = hashtags
         eff_collaborator = collaborator
-        eff_aspect_ratio = aspect_ratio
-        eff_mention_mode = mention_mode
-        eff_hashtag_placement = hashtag_placement
+        eff_schedule_mode = schedule_mode if schedule_mode is not None else "local_queue"
+        eff_aspect_ratio = aspect_ratio if aspect_ratio is not None else "original"
+        eff_mention_mode = mention_mode if mention_mode is not None else "typeahead"
+        eff_hashtag_placement = hashtag_placement if hashtag_placement is not None else "block"
 
         if template_id is not None:
             rendered = render_template(
@@ -365,19 +718,19 @@ async def social_stage_post(
             eff_hashtags = None
             eff_collaborator = collaborator if collaborator is not None else rendered.collaborator
             eff_aspect_ratio = (
-                aspect_ratio if aspect_ratio != "original" else rendered.aspect_ratio
+                aspect_ratio if aspect_ratio is not None else rendered.aspect_ratio
             )
             eff_mention_mode = (
-                mention_mode if mention_mode != "typeahead" else rendered.mention_mode
+                mention_mode if mention_mode is not None else rendered.mention_mode
             )
             eff_hashtag_placement = (
                 hashtag_placement
-                if hashtag_placement != "block"
+                if hashtag_placement is not None
                 else rendered.hashtag_placement
             )
 
         norm_collaborator: str | None = None
-        if eff_collaborator is not None:
+        if eff_collaborator is not None and eff_collaborator != "":
             norm_collaborator = validate_and_normalize_mention(eff_collaborator).lstrip("@")
 
         eff_photo_tag_handles: list[str] = []
@@ -423,7 +776,7 @@ async def social_stage_post(
         validated_files = controller.media_guard.validate_media_paths(media_paths)
 
         parsed_dt = None
-        if schedule_at is not None and schedule_mode == "local_queue":
+        if schedule_at is not None and eff_schedule_mode == "local_queue":
             parsed_dt = parse_schedule_time(
                 schedule_at,
                 default_timezone=cfg.scheduler.default_timezone,
@@ -474,7 +827,7 @@ async def social_stage_post(
 
         report_dict = verification_report.to_dict() if verification_report else None
 
-        if schedule_at is not None and schedule_mode == "local_queue":
+        if schedule_at is not None and eff_schedule_mode == "local_queue":
             assert parsed_dt is not None
             preview_path = _generate_local_schedule_preview(
                 validated_files[0], cfg.social.resolved_screenshots_dir()
@@ -564,7 +917,7 @@ async def social_stage_post(
             "mentions": mentions,
             "mention_mode": eff_mention_mode,
             "schedule_at": schedule_at,
-            "schedule_mode": schedule_mode,
+            "schedule_mode": eff_schedule_mode,
         }
         try:
             sig = inspect.signature(adapter.stage_post)

@@ -1,6 +1,6 @@
 # local-agent-up
 
-輕量本地 AI Agent（**`v0.6.1` 專案作用域原生 Apple Silicon Metal + `agy-daemon` PID 脫鉤控制面**）：所有虛擬環境、設定、執行期狀態、Chrome Profile、媒體收件匣與 MCP 設定皆收斂於本專案目錄內（零全域污染），以原生 **`llama.cpp`（Metal `-ngl 99`、`Gemma 4 E4B` `Q8_0` + 視覺 `mmproj`）** 為本地推論核心，透過 **`./scripts/agy-daemon`** 統一管理背景服務 PID 與生命週期，並串接 **`agy` CLI**（或 Antigravity SDK `--sdk`）與**獨立隔離的可見本機 Chrome CDP（`127.0.0.1:9222`）**，實現零無謂彈窗的本地對話，以及 **Instagram** 離線 EXIF／多批次收件匣探勘、子目錄搜尋找 Coser、範本與 2026 場次防錯預檢、照片自動標記、排程與兩階段圖影上傳。
+輕量本地 AI Agent（**`v0.6.2` 離線草稿預覽／`dry_run` + `v0.6.1` 專案作用域原生 Apple Silicon Metal + `agy-daemon` PID 脫鉤控制面**）：所有虛擬環境、設定、執行期狀態、Chrome Profile、媒體收件匣與 MCP 設定皆收斂於本專案目錄內（零全域污染），以原生 **`llama.cpp`（Metal `-ngl 99`、`Gemma 4 E4B` `Q8_0` + 視覺 `mmproj`）** 為本地推論核心，透過 **`./scripts/agy-daemon`** 統一管理背景服務 PID 與生命週期，並串接 **`agy` CLI**（或 Antigravity SDK `--sdk`）與**獨立隔離的可見本機 Chrome CDP（`127.0.0.1:9222`）**，實現零無謂彈窗的本地對話，以及 **Instagram** 離線 EXIF／多批次收件匣草稿預覽、雙層 `batch_meta.yaml`、`dry_run=True` 落地 `0600` 草稿、子目錄搜尋找 Coser、日文側欄精準建立投稿偵測、範本與 2026 場次防錯預檢、照片自動標記、排程與兩階段圖影上傳。
 
 > 註：舊版 `v0.4.0` Docker 容器化架構已封存於 Git Tag `cp/CP-5-20261217_031133`。自 `v0.6.1` 起不再進行全域安裝（`./scripts/install_global.sh` 已棄用，僅作為轉呼叫 `./scripts/setup_mac.sh` 的相容包裝腳本）。
 
@@ -101,10 +101,11 @@ cp -a ~/.local-agent-up/chrome-profile/. ./chrome-profile/
           ├── .agents/        mcp_config.json (0600) / skills/social-browser/SKILL.md
           ├── chrome-profile/ 專用 Chrome Cookie 與 IG 登入態（與個人瀏覽器完全隔離）
           ├── media_inbox/    唯一允許上傳的圖影白名單收件匣
-          ├── .runtime/       {llama,bridge,chrome,scheduler}.pid、logs/、screenshots/、
+          ├── .runtime/       {llama,bridge,chrome,scheduler}.pid、logs/、screenshots/、drafts/ (0600)、
           │                   schedule_queue.json (0600)、agy-local-settings.json (0600)
           ├── templates/      ig_cosplay_event_caption.yaml (ig_cosplay_event_v1) 等文案範本
-          └── config/         settings.yaml（主設定 SSOT）/ events_calendar.yaml (21 筆場次)
+          └── config/         settings.yaml（主設定 SSOT）/ events_calendar.yaml (21 筆場次) /
+                              known_handles.yaml.example（可複製為 gitignored known_handles.local.yaml）
 ```
 
 ---
@@ -153,15 +154,20 @@ cp -a ~/.local-agent-up/chrome-profile/. ./chrome-profile/
 ### 情境 C：範本與 2026 場次防錯發文（兩階段 `confirm_token` 安全鎖）
 
 ```text
-  放圖至 ./media_inbox/
+  放圖至 ./media_inbox/（可選雙層 batch_meta.yaml：<subdir>/ 共享 + <subdir>/<grandchild>/ 覆寫）
         │
         ▼
-  [Step 0] social_inspect_media() ──► 離線讀取 EXIF/場次/孫目錄批次 (0 Chrome 啟動)
+  [Step 0] social_inspect_media(include_draft_preview=True, auto_search_ig=False)
+        │   └─ 離線唯讀 EXIF/場次/批次與草稿預覽 (0 Chrome、0 寫檔；auto_search_ig=True 僅連既有 CDP)
+        │
+        ▼ (選用：離線保存草稿檔)
+  [Step 0.5] social_stage_post(..., dry_run=True)
+        │   └─ 0 Chrome、0 上傳、零 confirm_token；驗證通過後 0600 寫入 ./.runtime/drafts/<slug>.{json,md}
         │
         ▼
   [Step 1] social_read(target="session") ──► 若需登入/2FA ──► 於可見專用 Chrome 視窗人工完成
         │
-        ▼ (已登入)
+        ▼ (已登入且人工確認缺漏/候選 handle)
   [Step 2] social_stage_post(...)
         │   ├─ 範本 SSOT：templates/ig_cosplay_event_caption.yaml (ig_cosplay_event_v1)
         │   │             自動衍生 #cosplay #{event_code_lower} #コスプレ 與預設協作者 yaru_tsukumo
@@ -290,8 +296,8 @@ cp -a ~/.local-agent-up/chrome-profile/. ./chrome-profile/
 
 - **文案範本引擎與 SSOT（`templates/ig_cosplay_event_caption.yaml`、`src/social/template_engine.py`）**：`social_stage_post` 支援 `template_id`（預設 `ig_cosplay_event_v1`）與 `template_vars`（6 必填欄位 + 3 選填欄位，含預設協作者 `yaru_tsukumo`、`aspect_ratio: original`），從 `event_code`（如 `FF47`）單一來源衍生 `#cosplay #{event_code_lower} #コスプレ`，驗證真實曆法日期（擋下 `Feb. 30`）與零殘留 `{placeholder}`。
 - **場次日曆 × EXIF × `@帳號` 預檢（`src/social/verifier.py`、`config/events_calendar.yaml`）**：內建 **21 筆** FF / PF / CCF / CWT 場次日曆（含 2026 全年 16 場與 2024–2025 / 2027 基準場次）；預設 `verify_before_stage=True`，自動核對 `event_code` / `Day{N}` / 日期與標籤、比對照片 EXIF `DateTimeOriginal`（無 EXIF 僅軟性警示）、預檢 `@mentions` 與 `collaborator` 帳號存在性並於 `verification_report` 回傳。
-- **多語系 IG Web 支援（`en` / `zh-TW` / `ja`）**：完整適配日文 IG UI 標籤（作成／投稿／次へ／シェア／予約投稿／共同投稿者／キャプション／404 與登入偵測）及協作者邀請（失敗自動降級回報 `collaborator_status="manual_required"`）。
+- **多語系 IG Web 支援（`en` / `zh-TW` / `ja`）**：完整適配日文 IG UI 標籤（作成／投稿／次へ／シェア／予約投稿／共同投稿者／キャプション／404 與登入偵測），`v0.6.2` 強化日文側欄精準建立鈕選擇器 `svg[aria-label="投稿"]`（避免寬鬆文字誤擊）與直開視窗／子選單雙分支，協作者邀請失敗自動降級回報 `collaborator_status="manual_required"`。
 - **Hashtag 正規化與 `@` Mention Typeahead**：自動補 `#`、去重、上限 `<= 30` Tags、總長 `<= 2,200` 字；`typeahead` 模式等待 `<= 1.5s` 僅點擊精確匹配帳號（上限 `<= 20` Mentions）。
-- **離線 EXIF／多批次探勘、子目錄搜 Coser 與照片自動標記**：唯讀工具 `social_inspect_media`（零 Chrome 啟動讀取 GPS 脫敏 EXIF、反查場次日曆、探索 `<subdir>/<grandchild>` 逐批佇列與 `1~10` 張輪播檢查）；`social_read(target="inbox_search:<subdir>")` 整合 `known_handles.yaml` 與 IG 搜尋提供 Top-5 候選交由 `/grill-me` 確認；`social_stage_post` 支援 `photo_tag_handles` 與 `photo_tag_scope`（`first` / `all`）自動標記照片（失敗降級回報 `photo_tag_status="manual_required"`）。
+- **離線 EXIF／多批次草稿預覽、`batch_meta.yaml` 與 `dry_run` 草稿落地（`v0.6.2`）**：唯讀工具 `social_inspect_media(include_draft_preview=True, auto_search_ig=False)` 支援零 Chrome／零寫檔讀取 GPS 脫敏 EXIF、反查場次日曆、探索 `<subdir>/<grandchild>` 批次並載入雙層 `batch_meta.yaml`（16 鍵白名單；`<subdir>/` 共享 + `<subdir>/<grandchild>/` 覆寫，支援錯開排程 `schedule_start`/`schedule_interval_hours`），搭配 `config/known_handles.yaml.example`（複製為 gitignored `known_handles.local.yaml`）僅做候選提示不盲選；`social_stage_post(..., dry_run=True)` 免開 Chrome／免上傳／零 `confirm_token`，驗證並以 `0600` 原子寫入 `./.runtime/drafts/<slug>.{json,md}`（`schedule_mode`/`aspect_ratio`/`hashtag_placement`/`mention_mode` 預設 `None` 避免覆寫 Layer 2/3）；`social_read(target="inbox_search:<subdir>")` 整合 `known_handles.yaml` 與 IG 搜尋提供 Top-5 候選交由 `/grill-me` 確認；`social_stage_post` 支援 `photo_tag_handles` 與 `photo_tag_scope`（`first` / `all`）自動標記照片（失敗降級回報 `photo_tag_status="manual_required"`）。
 - **專案作用域 10 工具 MCP 預算與權限鎖**：`./.agents/mcp_config.json`（強制 `0600` 權限，`LOCAL_AGENT_CONFIG` 指向 `./config/settings.yaml`）直連 `./.venv/bin/python -m src.mcp_social_server`，維持精簡 **10 個** `social_browser` 工具（`5 allow` / `5 ask`，嚴守 `<= 10` 預算、單工具描述 `<= 320` 字元），並搭配 `gemini_bridge.py` `<mcp_servers>` 保留與 `ServerName="social_browser"` 正規化護欄。
 - **兩階段人工核可與個人瀏覽器隔離**：`social_stage_post` 僅填寫並截圖回傳單次 `confirm_token`；必須人類明確同意後呼叫 `social_publish_staged(confirm_token)` 才會發佈或核准排程。專用 Chrome 與 `schedule_queue.json`（`0600` + `fcntl.flock` + 原子寫入）完全隔離於專案目錄內，不外露網路埠號（全綁定 `127.0.0.1`）。
