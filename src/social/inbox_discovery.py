@@ -15,6 +15,7 @@ from src.social.exif_reader import inspect_image_exif
 DEFAULT_ALLOWED_EXTENSIONS: frozenset[str] = frozenset(
     {".jpg", ".jpeg", ".png", ".webp", ".heic", ".mp4", ".mov"}
 )
+_BATCH_META_FILENAME = "batch_meta.yaml"
 _IMAGE_EXTENSIONS: frozenset[str] = frozenset(
     {".jpg", ".jpeg", ".png", ".webp", ".heic", ".tif", ".tiff", ".bmp"}
 )
@@ -49,6 +50,7 @@ class PostBatch:
     exif_summary: list[dict[str, Any]] = field(default_factory=list)
     carousel_aspect_warning: str | None = None
     exceeds_carousel_limit: bool = False
+    has_batch_meta: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable dict representation."""
@@ -196,6 +198,7 @@ def _build_batch(
     calendar_path: Path | str | None,
     include_camera_exif: bool,
     max_carousel_items: int,
+    has_batch_meta: bool = False,
 ) -> PostBatch:
     rel_paths = [p.relative_to(inbox_root).as_posix() for p in media_files]
     exif_items: list[dict[str, Any]] = []
@@ -237,6 +240,7 @@ def _build_batch(
         exif_summary=exif_items,
         carousel_aspect_warning=carousel_aspect_warning,
         exceeds_carousel_limit=len(media_files) > max_carousel_items,
+        has_batch_meta=has_batch_meta,
     )
 
 
@@ -264,8 +268,12 @@ def _scan_subdir(
 
     child_dirs: list[Path] = []
     loose_media: list[Path] = []
+    parent_has_meta = False
     for child in children:
         resolved_child = _assert_inside_inbox(child, inbox_root)
+        if child.name == _BATCH_META_FILENAME:
+            parent_has_meta = resolved_child.is_file()
+            continue
         if resolved_child.is_dir():
             child_dirs.append(child)
         elif resolved_child.is_file() and child.suffix.lower() in exts:
@@ -285,6 +293,7 @@ def _scan_subdir(
                     calendar_path=calendar_path,
                     include_camera_exif=include_camera_exif,
                     max_carousel_items=max_carousel_items,
+                    has_batch_meta=parent_has_meta,
                 )
             )
         else:
@@ -304,6 +313,7 @@ def _scan_subdir(
                 calendar_path=calendar_path,
                 include_camera_exif=include_camera_exif,
                 max_carousel_items=max_carousel_items,
+                has_batch_meta=parent_has_meta,
             )
         )
 
@@ -317,8 +327,12 @@ def _scan_subdir(
             key=lambda p: p.name,
         )
         gc_media: list[Path] = []
+        gc_has_meta = parent_has_meta
         for gc_child in gc_children:
             resolved_gc_child = _assert_inside_inbox(gc_child, inbox_root)
+            if gc_child.name == _BATCH_META_FILENAME:
+                gc_has_meta = gc_has_meta or resolved_gc_child.is_file()
+                continue
             if resolved_gc_child.is_dir():
                 max_depth_exceeded_warnings.append(
                     f"{subdir.name}/{gc_dir.name}/{gc_child.name}"
@@ -339,6 +353,7 @@ def _scan_subdir(
                     calendar_path=calendar_path,
                     include_camera_exif=include_camera_exif,
                     max_carousel_items=max_carousel_items,
+                    has_batch_meta=gc_has_meta,
                 )
             )
         else:

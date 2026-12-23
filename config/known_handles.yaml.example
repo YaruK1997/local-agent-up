@@ -1,0 +1,17 @@
+# Example known cosplayer Instagram handle mapping.
+# Copy this file to `config/known_handles.local.yaml` (gitignored) and set:
+#   verification.known_handles_path: "./config/known_handles.local.yaml"
+# in `config/settings.yaml`. Do NOT commit real personal handles to Git.
+
+handles:
+  example_coser_a:
+    display_name: "Sample Coser A"
+    aliases:
+      - "範例角色A"
+      - "sample_a"
+    character: "Example Character"
+
+  example_coser_b:
+    display_name: "Sample Coser B"
+    aliases:
+      - "Coser B"
