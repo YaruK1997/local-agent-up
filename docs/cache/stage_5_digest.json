@@ -1,120 +1,38 @@
 {
   "stage_id": "STAGE_5",
-  "compiled_at": "2026-12-23T06:30:16+00:00",
-  "dev_head_tree": "git-tree:d8d7e42ccad3224dedd3d6fa3fd3e0ccf7e719a9",
+  "compiled_at": "2026-12-23T07:57:42+00:00",
+  "dev_head_tree": "git-tree:3cc861f760620187f8d2383e74fe5e21f0ff4292",
   "completed_tasks": [
     {
-      "task_id": "T-201",
-      "summary": "Added src/social/caption_builder.py: hashtag/mention normalization, <=30/20/2200 limits, email-safe segmentation.",
+      "task_id": "T-701",
+      "summary": "SHA-256 ledger (flock+0600) & duplicate guards merged (f2cb36b).",
       "modified_files": [
-        "src/social/__init__.py",
-        "src/social/caption_builder.py"
-      ]
-    },
-    {
-      "task_id": "T-202",
-      "summary": "Added src/scheduler/models.py & store.py: parse_schedule_time, 0600 atomic flock queue, corrupt backup, CRUD.",
-      "modified_files": [
-        "src/scheduler/__init__.py",
-        "src/scheduler/models.py",
-        "src/scheduler/store.py"
-      ]
-    },
-    {
-      "task_id": "T-203",
-      "summary": "Added SchedulerConfig (poll<=15s, Asia/Taipei) to src/config.py and config/settings.yaml.",
-      "modified_files": [
-        "src/config.py",
-        "config/settings.yaml"
-      ]
-    },
-    {
-      "task_id": "T-204",
-      "summary": "Extended base.py & instagram.py: <=1.5s exact mention typeahead with Escape fallback and ig_native scheduling.",
-      "modified_files": [
-        "src/platforms/base.py",
-        "src/platforms/instagram.py"
-      ]
-    },
-    {
-      "task_id": "T-205",
-      "summary": "Added src/scheduler/worker.py: atomic due claiming, MediaGuard/session checks, PAUSED_AUTH_REQUIRED, max 2 retries.",
-      "modified_files": [
+        "src/social/publish_history.py",
+        "src/social/draft_builder.py",
+        "src/social/inbox_discovery.py",
+        "src/mcp_social_server.py",
         "src/scheduler/worker.py"
       ]
     },
     {
-      "task_id": "T-206",
-      "summary": "Updated mcp_social_server.py (9 tools<=320 chars), install_global.sh (start_scheduler.sh), SKILL.md, README.md.",
+      "task_id": "T-702",
+      "summary": "FastAPI UI :8095 (0600 token, 401/403, MediaGuard, 2-stage publish) merged (78dcb25).",
       "modified_files": [
-        "src/mcp_social_server.py",
-        "scripts/install_global.sh",
-        ".agents/skills/social-browser/SKILL.md",
-        "README.md"
+        "src/ui/__init__.py",
+        "src/ui/app.py",
+        "src/ui/templates/index.html"
       ]
     },
     {
-      "task_id": "T-207",
-      "summary": "Gate 2 clean-room W4 review passed across REV-S2-B1..B7 (0 Critical, 0 Important).",
+      "task_id": "T-703",
+      "summary": "UIConfig loopback :8095, agy-daemon ui lifecycle, docs merged (6808e1e).",
       "modified_files": [
-        "docs/02_auto_review.md",
-        ".scratch/review/stage2_gate_result.json"
-      ]
-    },
-    {
-      "task_id": "T-402",
-      "summary": "Implemented Docker Compose topology and overrides on branch wt/T-402 (commit 64a8930). Added compose.yml with x-logging (json-file 10m/3), bridge network local-agent-net, and 5 services across profiles llm/social/mcp/all (llama, bridge, chrome, scheduler, mcp): host ports bound strictly to 127.0.0.1, CDP 9222 and llama 8080 exposed internally only, chrome shm_size 2gb with optional VNC_PASSWORD, :ro templates/config mounts, and healthchecks. Added compose.gpu.yml overriding llama with server-cuda, -ngl 99, and NVIDIA GPU reservations. Added .env.example template and appended data/ to .gitignore.",
-      "modified_files": [
-        "compose.yml",
-        "compose.gpu.yml",
-        ".env.example",
-        ".gitignore"
-      ]
-    },
-    {
-      "task_id": "T-604",
-      "summary": "",
-      "modified_files": [
-        "src/scheduler/models.py",
-        "src/scheduler/worker.py",
-        "src/mcp_social_server.py"
-      ]
-    },
-    {
-      "task_id": "T-605",
-      "summary": "",
-      "modified_files": [
-        ".agents/skills/social-browser/SKILL.md",
-        "templates/ig_cosplay_event_post_prompt.md",
+        "scripts/agy-daemon",
+        "src/config.py",
+        "config/settings.yaml",
         "README.md",
-        "docs/06_deployment_guide.md"
-      ]
-    },
-    {
-      "task_id": "T-621",
-      "summary": "JA_CREATE_SELECTORS/JA_SEARCH_NAV_SELECTORS + dual-branch modal in instagram.py (7 passed).",
-      "modified_files": [
-        "src/platforms/instagram.py"
-      ]
-    },
-    {
-      "task_id": "T-622",
-      "summary": "Added draft_builder.py (batch_meta 16-key/64KiB/3-tier/0600), inbox_discovery exclude, known_handles.yaml.example, agent_core sync (37 passed).",
-      "modified_files": [
-        "src/social/draft_builder.py",
-        "src/social/inbox_discovery.py",
-        "config/known_handles.yaml.example",
-        "src/agent_core.py"
-      ]
-    },
-    {
-      "task_id": "T-623",
-      "summary": "10-tool MCP draft preview/dry_run (max 191 chars) + README/SKILL/prompt sync; Gate 2 Round 2 PASS (202 passed).",
-      "modified_files": [
-        "src/mcp_social_server.py",
-        "README.md",
-        ".agents/skills/social-browser/SKILL.md",
-        "templates/ig_cosplay_event_post_prompt.md"
+        "docs/06_deployment_guide.md",
+        ".agents/skills/social-browser/SKILL.md"
       ]
     }
   ]

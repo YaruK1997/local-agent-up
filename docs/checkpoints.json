@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "execution_mode": "FULL_AUTO",
-  "last_good_checkpoint": "CP-3",
+  "last_good_checkpoint": "CP-5",
   "total_rollbacks": 0,
   "rollback_history": [],
   "checkpoints": [
@@ -80,9 +80,9 @@
     {
       "name": "CP-4",
       "stage": "STAGE_4",
-      "git_tag": "cp/CP-4-20261223_062353",
-      "commit_sha": "ade75b706661b2a420b3dfb202b8a3b3ca7e982a",
-      "created_at": "2026-12-23T06:23:54+00:00",
+      "git_tag": "cp/CP-4-20261223_075706",
+      "commit_sha": "3d2fa5579ca8373b648ae0404cd510df4910ca64",
+      "created_at": "2026-12-23T07:57:06+00:00",
       "rollback_count": 0,
       "snapshot_dir": ".scratch/checkpoints/CP-4",
       "snapshot_files": [
@@ -93,14 +93,14 @@
         "gates.yml",
         "docs/cache/"
       ],
-      "verification_note": "v0.6.2 Stage 4 Exit 0: 0 secrets, 0 Critical/High/Medium vulns, 0 exemptions"
+      "verification_note": "Stage 4 Exit 0: 0 secrets, 0 Critical/High/Medium, 0 exemptions"
     },
     {
       "name": "CP-5",
       "stage": "STAGE_5",
-      "git_tag": "cp/CP-5-20261223_063015",
-      "commit_sha": "ade75b706661b2a420b3dfb202b8a3b3ca7e982a",
-      "created_at": "2026-12-23T06:30:15+00:00",
+      "git_tag": "cp/CP-5-20261223_075742",
+      "commit_sha": "3d2fa5579ca8373b648ae0404cd510df4910ca64",
+      "created_at": "2026-12-23T07:57:42+00:00",
       "rollback_count": 0,
       "snapshot_dir": ".scratch/checkpoints/CP-5",
       "snapshot_files": [
@@ -111,7 +111,7 @@
         "gates.yml",
         "docs/cache/"
       ],
-      "verification_note": "v0.6.2 Stage 5 passed: 3x 10-tool MCP stdio (max 191<=320), offline ./media_inbox/乙醚/{1,2,3} CWT74 Day1 draft preview (0 Chrome/0 writes), live JA IG session=authenticated & inbox_search:乙醚=no_results, daemon down all STOPPED, Stage 3B/4 re-run Exit 0"
+      "verification_note": "v0.7.0 Stage 5 live probes PASS: 3x MCP stdio 10 tools (max 195), 3x :8095/health 200, 0600 token, 401/403, thumbnails OK, zero SHA-256 drift on media_inbox, all STOPPED"
     }
   ]
 }

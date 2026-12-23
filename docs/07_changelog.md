@@ -1,5 +1,31 @@
 # 變更紀錄 (`docs/07_changelog.md`)
 
+## `[v0.7.0]` — 2026-12-23
+
+### 新增功能與資安強化 (Features & Security)
+- **SHA-256 防重發歷史帳本 (`T-701`, `src/social/publish_history.py`, `src/social/inbox_discovery.py`, `src/social/draft_builder.py`, `src/mcp_social_server.py`, `src/scheduler/worker.py`)**：
+  - 新增 `compute_file_sha256()`（64KB 分塊唯讀）與順序無關集合指紋 `compute_batch_fingerprint()`，**絕不搬移、修改或刪除 `./media_inbox/` 任何原始照片**。
+  - 實作 `PublishHistoryStore`（`fcntl.flock` + `umask 077` `0600` 原子寫入 `.runtime/publish_history.json`、冪等去重、`PUBLISHED` 覆蓋 `SCHEDULED`、損毀 JSON 自動備份 `.corrupt.<ts>` `0600` 復原）。
+  - 整合 `already_posted`、`include_already_posted`、`force_redraft` 至掃描、離線草稿、MCP 工具與 `ScheduleWorker`（貼文進入 `PUBLISHED` 或 `ig_native` 確認排程 `SCHEDULED` 後自動入帳）；嚴守 **`10` 工具（`<= 10`）與單描述 `<= 320` 字（實測最大 `195` 字）**。
+- **本機輕量審閱 Web UI 與零信任防線 (`T-702`, `src/ui/__init__.py`, `src/ui/app.py`, `src/ui/templates/index.html`)**：
+  - 沿用 FastAPI / uvicorn（零重型前端/CDN 依賴、純原生 HTML/CSS/JS、零 `innerHTML`/`outerHTML`/`document.write` XSS sinks），強制僅綁定 loopback **`127.0.0.1:8095`**。
+  - 啟動產生高熵 `secrets.token_urlsafe(32)` 寫入 `.runtime/ui.token`（`0600`），關閉時清理；所有 `/api/*` 強制 `X-UI-Token` 常數時間比對（`hmac.compare_digest` 缺/錯回 `401`）與嚴格 `Host`/`Origin` CSRF 白名單（惡意回 `403`）。
+  - 縮圖 `/api/media/thumbnail` 阻擋 `..`/`%2e%2e`/絕對路徑/逃逸 symlink，以 Pillow 重編輸出脫敏 JPEG（零 EXIF GPS、原檔零異動）；支援線上編修白名單欄位回寫 `batch_meta.yaml` 或 `.runtime/drafts/`（`0600`）、五態檢視（`DRAFT`/`PENDING_APPROVAL`/`SCHEDULED`/`PUBLISHED`/`PAUSED_AUTH_REQUIRED`）。
+  - **嚴守兩階段發文紅線**：`POST /api/stage` 僅回預覽截圖 URL（經 token 驗證之 Blob 顯示）與單次 `confirm_token`，必須人工明確勾選確認（`confirmed === true`）才呼叫 `POST /api/publish` 轉呼 `social_publish_staged(confirm_token)`；絕無單鍵直發。
+- **控制面整合與文件同步 (`T-703`, `scripts/agy-daemon`, `src/config.py`, `config/settings.yaml`, `README.md`, `docs/06_deployment_guide.md`, `.agents/skills/social-browser/SKILL.md`)**：
+  - 新增 Pydantic `UIConfig`（強制 loopback、`port=8095`、`token_file`、`pid_file`）與 `SocialConfig.publish_history_file`。
+  - 擴充 `./scripts/agy-daemon up ui`（寫 `.runtime/ui.pid` 與 `.runtime/logs/ui.log`、等 `/health` 200）、`status` 顯示 `ui` 與 `ui.token` 權限、`down`（含 `down ui`/`down all`）優雅釋放 PID 並清除 `.runtime/ui.token`；預設 `up`/`up llm` 維持 `llama bridge`（零 Chrome / 零 UI）。
+
+### 驗證與品質指標 (Verification)
+- **Stage 1 R1–R3 冷讀審查 (`CP-1`)**：乾淨 `W4` 審查 `PASS`（`0 Blocking`, `FR-01..05`, `AC-01..08`, `EC-01..16`, `NFR-01..04` = `33/33`）。
+- **Stage 2 Gate 2 自動對齊審查 (`T-704`, `CP-2`)**：乾淨 `W4` 審查 `PASS`（`0 Critical / 0 Important / 5 Minor`；同步修正 `src/ui/app.py:214` 尾斜線 `Origin` 判斷與 `ScheduleWorker` / `mcp_social_server` 測試目錄隔離）。
+- **Stage 3A / 3B (`T-705`, `CP-3`, Exit 0)**：新增全隔離 `tests/test_v070_ui_and_publish_history.py`（`19 passed`、`EC 16/16`、`AC 8/8`），`run_stage3b.py --round all` Exit `0`（全域覆蓋率 **`90.66%`** `6940/7655`、`R1/R2/R3: PASS`、`0 Open Defects`）。
+- **Stage 4 資安掃描 (`CP-4`, Exit 0)**：`0` Secrets、`0` Critical/High/Medium 弱點、`0` 豁免。
+- **Stage 5 實測 (`CP-5`)**：
+  - 專案 `.venv` MCP stdio 連續 **3 次**交握通過（`10` 工具、`max_desc=195 <= 320`）。
+  - `./scripts/agy-daemon up ui`：連續 **3 次** `http://127.0.0.1:8095/health` `HTTP 200 OK`、`.runtime/ui.token` 權限 **`0600`**、無 Token 回 **`401`**、惡意 `Origin: https://evil.example` 回 **`403`**、帶 Token 讀取 `./media_inbox/乙醚/{1,2,3}` 批次與 3 張縮圖（`image/jpeg`）全數 **`200 OK`**、9 個原始檔案 **SHA-256 零異動**。
+  - `./scripts/agy-daemon down`：`.runtime/ui.token` 已清除、埠 `8095` 已釋放、`status` 全部 5 項服務 **`STOPPED`**。
+
 ## `[v0.6.2]` — 2026-12-23
 
 ### 新增功能與修復 (Features & Fixes)

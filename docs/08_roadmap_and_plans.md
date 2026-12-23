@@ -9,7 +9,7 @@
 | 版本 | 規劃主題 | 狀態 | 備註 / 恢復點 |
 | :--- | :--- | :--- | :--- |
 | **`v0.8.0`** | **Gemma 4 E4B 視覺輔助選圖、首圖排序與角色／作品 `extra_hashtags` 建議** | `ROADMAP` | 本機視覺模型唯讀分析 `./media_inbox/` 圖片，於草稿輸出建議首圖排序與候選 `extra_hashtags`（不直接覆寫、須人工確認） |
-| **`v0.7.0`** | **本機輕量審閱 Web UI（`127.0.0.1:8095`）暨 SHA-256 防重發歷史帳本** | `ROADMAP` | 沿用 FastAPI/uvicorn 新增 `./scripts/agy-daemon up ui` 按需面板（隨機 Token + Origin 防護 + 嚴守 `confirm_token`）；**不動原始照片**，以 `.runtime/publish_history.json`（`0600` + `flock` + SHA-256）標記／跳過已發批次並追蹤任務狀態 |
+| **`v0.7.0`** | **本機輕量審閱 Web UI（`127.0.0.1:8095`）暨 SHA-256 防重發歷史帳本** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（最終 commit/push 依規範暫緩待人類檢閱；SHA-256 只讀集合指紋、`flock`+`0600` `.runtime/publish_history.json`、FastAPI `:8095` + `0600` `ui.token` + `401/403` CSRF + `MediaGuard` GPS 脫敏縮圖 + 兩階段 `confirm_token`、維持 `10` 工具 / 最大描述 `195` 字、Stage 3B 覆蓋率 `90.66%` / Exit `0`、Stage 4 Exit `0`、Stage 5 實測 3x `/health 200` + 原檔 SHA-256 零異動） |
 | **`v0.6.3`** | **維運穩定度強化：Chrome 孤兒 PID 自癒、IG UI Selector 健康巡檢與 2027 場次日曆** | `ROADMAP` | 自動同步／清理脫鉤的專用 `chrome-profile` 孤兒 PID（解決 `chrome.pid` 遺失誤判 `STOPPED`）、唯讀巡檢 EN/ZH-TW/JA 側欄與 Modal selector 漂移告警、補齊 2027 台灣場次日曆（FF/CWT/PF/CCF） |
 | **`v0.6.2`** | **IG 日文新版側欄相容修復（`svg[aria-label="投稿"]`）、離線貼文草稿自動生成（`draft`）與多批次預覽** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（最終 commit/push 依規範暫緩待人類檢閱；修復 JA 側欄 `svg[aria-label="投稿"]`、`お知らせをオンにする` 通知彈窗與 `/explore/` 搜尋覆蓋層；新增 `draft_builder.py` / 雙層 `batch_meta.yaml` / `dry_run=True` `0600` 落盤、維持 `10` 工具 / 最大描述 `191` 字；Stage 3B/4 Exit `0`、實機 `session: authenticated` 與 `inbox_search:乙醚: no_results` 通過） |
 | **`v0.6.1`** | **取消全域安裝收斂專案邊界、`gemini_bridge` MCP ServerName 防呆與 `social_inspect_media` 權限白名單修復** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（最終 commit/push 依規範暫緩待人類檢閱；`0` 全域寫入、5 allow 含 `social_inspect_media` / 5 ask、`<mcp_servers>` 截斷保留與雙路徑 `ServerName="social_browser"` 正規化、Stage 3B/4 Exit `0`、3x `8080/8090` `200 OK` 與 3x 10 工具 MCP stdio 實測通過） |
@@ -21,7 +21,7 @@
 | **`v0.2.0`** | IG 排程發文、Hashtag 正規化與內文 `@` 標註 | `COMPLETED` | 已通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（`cp/CP-5-20261216_012442`） |
 
 ```text
-  [v0.6.1 COMPLETED] ──► [v0.6.2 COMPLETED] ──► [v0.6.3 ROADMAP] ──► [v0.7.0 ROADMAP] ──► [v0.8.0 ROADMAP]
+  [v0.6.1 COMPLETED] ──► [v0.6.2 COMPLETED] ──► [v0.6.3 ROADMAP] ──► [v0.7.0 COMPLETED] ──► [v0.8.0 ROADMAP]
    專案自包含+ServerName  JA側欄+離線草稿     PID自癒+巡檢+2027    Web UI(:8095)+防重發  Gemma4視覺選圖/標籤
    排程/9工具   範本/EXIF     容器化(封存)         原生Metal    EXIF MCP+自動標記      取消全域安裝+專案自包含+權限白名單
 ```
@@ -40,7 +40,7 @@
 
 ---
 
-## `[v0.7.0]` 本機輕量審閱 Web UI（`127.0.0.1:8095`）暨 SHA-256 防重發歷史帳本規劃（Roadmap）
+## `[v0.7.0]` 本機輕量審閱 Web UI（`127.0.0.1:8095`）暨 SHA-256 防重發歷史帳本規劃（Completed @ `CP-5`）
 
 > `/grill-me`（2026-12-23）已鎖定架構、防重發策略與本機資安邊界；暫緩 Threads 多平台擴充。
 
