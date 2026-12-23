@@ -1,6 +1,6 @@
 {
   "schema_version": "2.0",
-  "project_version": "v0.6.2",
+  "project_version": "v0.7.0",
   "execution_mode": "FULL_AUTO",
   "current_stage": "STAGE_2",
   "human_gates": {
@@ -9,83 +9,88 @@
   },
   "tasks": [
     {
-      "task_id": "T-621",
+      "task_id": "T-701",
       "stage": "STAGE_2",
-      "title": "Fix JA IG sidebar exact create selector svg[aria-label='投稿'] with direct modal and submenu handling",
+      "title": "Implement SHA-256 publish_history ledger and integrate duplicate-post guards into discovery, drafts, MCP, and scheduler worker",
       "worker_role": "W3_CODER",
       "depends_on": [],
       "required_checkpoints": ["CP-1"],
       "isolation": {
         "mode": "GIT_WORKTREE",
         "allowed_paths": [
-          "src/platforms/instagram.py"
+          "src/social/publish_history.py",
+          "src/social/draft_builder.py",
+          "src/social/inbox_discovery.py",
+          "src/mcp_social_server.py",
+          "src/scheduler/worker.py"
         ],
         "forbidden_paths": []
       },
       "spec_refs": {
         "fr_ids": ["FR-01"],
         "ac_ids": ["AC-01", "AC-02"],
-        "ec_ids": ["EC-08"],
+        "ec_ids": ["EC-01", "EC-09"],
         "nfr_ids": []
       },
-      "verification_cmd": "/Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m py_compile src/platforms/instagram.py && /Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m pytest tests/test_ig_japanese_and_collab.py tests/test_ig_mentions_and_schedule.py -q"
+      "verification_cmd": "/Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m py_compile src/social/publish_history.py src/social/draft_builder.py src/social/inbox_discovery.py src/mcp_social_server.py src/scheduler/worker.py && /Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m pytest tests/test_v062_draft_and_ja_nav.py tests/test_v06_exif_inbox_autotag.py tests/test_mcp_schedule_tools.py -q"
     },
     {
-      "task_id": "T-622",
+      "task_id": "T-703",
       "stage": "STAGE_2",
-      "title": "Implement offline draft_builder, two-tier batch_meta.yaml loader, known_handles example, and agent_core prompt sync",
+      "title": "Integrate agy-daemon up/status/down ui lifecycle, UIConfig loopback validation, settings.yaml, and docs sync",
       "worker_role": "W3_CODER",
       "depends_on": [],
       "required_checkpoints": ["CP-1"],
       "isolation": {
         "mode": "GIT_WORKTREE",
         "allowed_paths": [
-          "src/social/draft_builder.py",
-          "src/social/inbox_discovery.py",
-          "config/known_handles.yaml.example",
-          "src/agent_core.py"
+          "scripts/agy-daemon",
+          "src/config.py",
+          "config/settings.yaml",
+          "README.md",
+          "docs/06_deployment_guide.md",
+          ".agents/skills/social-browser/SKILL.md"
         ],
         "forbidden_paths": []
       },
       "spec_refs": {
-        "fr_ids": [],
-        "ac_ids": ["AC-03", "AC-04", "AC-05"],
-        "ec_ids": ["EC-02", "EC-05", "EC-11", "EC-15"],
+        "fr_ids": ["FR-05"],
+        "ac_ids": ["AC-08"],
+        "ec_ids": ["EC-06", "EC-12"],
         "nfr_ids": []
       },
-      "verification_cmd": "/Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m py_compile src/social/draft_builder.py src/social/inbox_discovery.py src/agent_core.py && /Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m pytest tests/test_v06_exif_inbox_autotag.py tests/test_template_engine.py tests/test_caption_builder.py -q"
+      "verification_cmd": "bash -n scripts/agy-daemon && /Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m py_compile src/config.py && /Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m pytest tests/test_v05_native_daemon.py tests/test_v061_project_scoped_and_bridge.py -q"
     },
     {
-      "task_id": "T-623",
+      "task_id": "T-702",
       "stage": "STAGE_2",
-      "title": "Integrate draft preview and dry_run into existing 10 MCP tools and sync docs and prompt template",
+      "title": "Implement lightweight FastAPI local review Web UI (127.0.0.1:8095) with token/CSRF/MediaGuard security and two-stage publish",
       "worker_role": "W3_CODER",
-      "depends_on": ["T-621", "T-622"],
+      "depends_on": ["T-701", "T-703"],
       "required_checkpoints": ["CP-1"],
       "isolation": {
         "mode": "GIT_WORKTREE",
         "allowed_paths": [
-          "src/mcp_social_server.py",
-          "README.md",
-          ".agents/skills/social-browser/SKILL.md",
-          "templates/ig_cosplay_event_post_prompt.md"
+          "src/ui/__init__.py",
+          "src/ui/app.py",
+          "src/ui/templates/index.html"
         ],
         "forbidden_paths": []
       },
       "spec_refs": {
         "fr_ids": ["FR-03"],
-        "ac_ids": ["AC-06", "AC-07"],
-        "ec_ids": [],
-        "nfr_ids": ["NFR-01"]
+        "ac_ids": ["AC-05"],
+        "ec_ids": ["EC-13", "EC-15"],
+        "nfr_ids": []
       },
-      "verification_cmd": "/Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m py_compile src/mcp_social_server.py && /Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m pytest tests/test_guards_and_bridge.py tests/test_mcp_schedule_tools.py tests/test_mcp_v03_template_verify.py -q"
+      "verification_cmd": "/Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m py_compile src/ui/__init__.py src/ui/app.py"
     },
     {
-      "task_id": "T-624",
+      "task_id": "T-704",
       "stage": "STAGE_2",
       "title": "Automated Gate 2 alignment review by clean W4 reviewer",
       "worker_role": "W4_REVIEWER_TESTER",
-      "depends_on": ["T-623"],
+      "depends_on": ["T-702"],
       "required_checkpoints": ["CP-1"],
       "isolation": {
         "mode": "MAIN_READ_ONLY",
@@ -104,16 +109,16 @@
       "verification_cmd": "/Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -c \"import json; d=json.load(open('.scratch/review/stage2_gate_result.json')); assert d['verdict']=='PASS'\""
     },
     {
-      "task_id": "T-625",
+      "task_id": "T-705",
       "stage": "STAGE_3A",
-      "title": "Add isolated EC-01..EC-16 tests for JA sidebar and offline draft builder plus update test plan",
+      "title": "Add isolated EC-01..EC-16 test suite for Web UI and SHA-256 publish history plus update test plan",
       "worker_role": "W4_REVIEWER_TESTER",
-      "depends_on": ["T-624"],
+      "depends_on": ["T-704"],
       "required_checkpoints": ["CP-2"],
       "isolation": {
         "mode": "MAIN_READ_ONLY",
         "allowed_paths": [
-          "tests/test_v062_draft_and_ja_nav.py",
+          "tests/test_v070_ui_and_publish_history.py",
           "docs/03_test_plan.md"
         ],
         "forbidden_paths": []
@@ -124,7 +129,7 @@
         "ec_ids": ["EC-01", "EC-02", "EC-03", "EC-04", "EC-05", "EC-06", "EC-07", "EC-08", "EC-09", "EC-10", "EC-11", "EC-12", "EC-13", "EC-14", "EC-15", "EC-16"],
         "nfr_ids": ["NFR-01", "NFR-02", "NFR-03", "NFR-04"]
       },
-      "verification_cmd": "/Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m pytest tests/test_v062_draft_and_ja_nav.py -q"
+      "verification_cmd": "/Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m pytest tests/test_v070_ui_and_publish_history.py -q"
     }
   ]
 }

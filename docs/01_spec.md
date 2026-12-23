@@ -1,48 +1,48 @@
-# v0.6.2 規格書：IG 日文新版側欄相容修復、離線貼文草稿引擎與多批次預覽
+# v0.7.0 規格書：本機輕量審閱 Web UI（`127.0.0.1:8095`）暨 SHA-256 防重發歷史帳本
 
-> 版本：`v0.6.2`｜分支：`auto/dev`｜基線：`CP-0`｜單一來源：`docs/08_roadmap_and_plans.md`
+> 版本：`v0.7.0`｜分支：`auto/dev`｜基線：`CP-0`｜單一來源：`docs/08_roadmap_and_plans.md`
 
 ## 1. 功能需求 (FR-01 ~ FR-05)
 
-- **FR-01** (`src/platforms/instagram.py`): 保留既有 EN/ZH-TW/JA `CREATE_LABELS` 與 `POST_SUBMENU_LABELS` 不變；新增精確 `JA_CREATE_SELECTORS` (`svg[aria-label="投稿"]`, `a[aria-label="投稿"]`, `[role="link"][aria-label="投稿"]`, `[role="link"]:has(svg[aria-label="投稿"])`)，禁寬鬆 `button:has-text("投稿")` 誤撞「再投稿」/「投稿をシェア」；點擊支援直開 `div[role="dialog"]` 或子選單（限定 `[role="menu"]`/`[role="menuitem"]`/非側欄）雙分支；JA `svg[aria-label="検索"]` 觸發 `search_accounts()`；login/2FA/CAPTCHA 立即暫停。
-- **FR-02** (`src/social/draft_builder.py`, `src/social/inbox_discovery.py`): 實作 `load_batch_meta(subdir, grandchild, inbox_root)` 雙層繼承（`<grandchild>` 逐欄覆蓋 `<subdir>`、`<=65536B`、`yaml.safe_load`、16 白名單欄：`template_id, coser_handle, year, month_abbr, day, event_code, day_num, extra_hashtags, collaborator, photo_tag_handle, photo_tag_scope, aspect_ratio, schedule_mode, schedule_at, schedule_start, schedule_interval_hours`），非法/未知/逃逸 symlink 拋 `GuardError`，不計輪播上限；實作 `build_batch_draft()` 三層優先序（顯式＞meta＞EXIF/calendar/known_handles/預設），`known_handles` 命中僅列 `suggested_coser_handle`（`needs_confirm=true, ready_to_stage=false`），缺欄回 `status="needs_input"` 含 `<TODO_*>` 不拋錯，衝突寫 `warnings`+`ready_to_stage=false`，併用 `schedule_start`+`schedule_interval_hours>0` 依字典序錯開；實作 `save_draft_bundle()` 以 `0600` 原子寫入 `.runtime/drafts/<slug>.{json,md}`（零 `confirm_token`）。
-- **FR-03** (`src/mcp_social_server.py`): 嚴守 `10` 工具（`<=10`）與單描述 `<=320` 字；`social_inspect_media`（`permissions.allow`、預設離線 `0` Chrome、不寫檔）新增 `include_draft_preview=False`, `template_id=None`, `auto_search_ig=False`（僅 `true` 且缺 `coser_handle`+未命中 `known_handles` 時連既有 `127.0.0.1:9222` 抓 Top-5，禁彈窗）, `schedule_start=None`, `schedule_interval_hours=None`；`social_stage_post`（`permissions.ask`）新增 `dry_run=False`（`true` 免開 Chrome、免上傳、零 `confirm_token`，驗證並 `0600` 寫 `.runtime/drafts/<slug>.{json,md}` 回 `status="draft_saved"`）。
-- **FR-04** (`config/known_handles.yaml.example`, `src/agent_core.py`): 新增 `config/known_handles.yaml.example` 示範 `handles:` 映射（無真實個資，註記本地複本不入 Git）；`VerificationConfig.known_handles_path` 預設維持 `None`；同步 `LOCAL_SYSTEM_INSTRUCTIONS` 補 `ServerName="social_browser"`、`social_inspect_media`、`inbox_search:` 及先草稿後暫存流程。
-- **FR-05** (`README.md`, `.agents/skills/social-browser/SKILL.md`, `templates/ig_cosplay_event_post_prompt.md`, `tests/test_v062_draft_and_ja_nav.py`, `docs/03_test_plan.md`): 同步離線草稿預覽與 `dry_run=True` 操作指引，並補齊 `EC-01`~`EC-16` 離線隔離測試（`tmp_path`）。
+- **FR-01** (`src/social/publish_history.py`): 以 `64KB` 分塊唯讀計算每張圖 SHA-256 與排序無關之集合指紋 `compute_batch_fingerprint(paths)->(fp, hashes)`（**絕不搬移/修改/刪除 `./media_inbox/` 原檔**）；實作 `PublishHistoryStore(history_file)` 以 `fcntl.flock` + `umask 077`（`0600`）原子寫入 `.runtime/publish_history.json`，記錄 `fingerprint, file_hashes, batch_id, timestamp, account, platform, status(PUBLISHED|SCHEDULED), schedule_mode, job_id`；損毀 JSON 備份 `.corrupt.<ts>` 後安全復原。
+- **FR-02** (`src/social/inbox_discovery.py`, `src/social/draft_builder.py`, `src/mcp_social_server.py`, `src/scheduler/worker.py`): `PostBatch` 新增預設欄 `already_posted:bool=False`, `fingerprint:str|None=None`, `publish_history_entry:dict|None=None`；掃描與離線草稿預設標記 `already_posted=true` 並跳過（`skipped_already_posted=true, ready_to_stage=false`），支援 `include_already_posted=True` 與 `force_redraft=True` 顯式覆寫；貼文進入 `PUBLISHED`（`social_publish_staged` / `ScheduleWorker`）或 `ig_native` 排程確認（`SCHEDULED`）後自動寫入歷史帳本；嚴守 **`10` 工具（`<=10`）與單描述 `<=320` 字**。
+- **FR-03** (`src/ui/__init__.py`, `src/ui/app.py`): 沿用 FastAPI/uvicorn（零重型前端依賴），`create_app(...)` 強制僅綁定 loopback `127.0.0.1:8095`（拒絕 `0.0.0.0`/非本機）；啟動產生高熵 `secrets.token_urlsafe(32)` 寫入 `.runtime/ui.token`（`0600`），關閉時清理；`/api/*` 強制 `X-UI-Token`（`hmac.compare_digest`）與嚴格 `Host`/`Origin` CSRF 白名單（禁跨站回 `403`、缺/錯 Token 回 `401`）；縮圖 `/api/media/thumbnail` 經 `MediaGuard` 防 `..`/symlink 穿越，以 Pillow 重編輸出脫敏縮圖（零 EXIF GPS）。
+- **FR-04** (`src/ui/app.py`, `src/ui/templates/index.html`): 純原生 HTML/CSS/JS（零 CDN、零 `innerHTML` XSS，用 `textContent`）；檢視 `./media_inbox/` 批次縮圖輪播（含 `carousel_aspect_warning`, `already_posted`）、EXIF 與場次比對；線上編修 `coser_handle`, `extra_hashtags`, `collaborator`, `photo_tag_scope`, `schedule_at`（白名單驗證後回寫 `batch_meta.yaml` 或 `.runtime/drafts/` `0600`）；顯示 `schedule_queue.json` + `publish_history.json` 五態（`DRAFT`/`PENDING_APPROVAL`/`SCHEDULED`/`PUBLISHED`/`PAUSED_AUTH_REQUIRED`）；**嚴守兩階段發文**：`POST /api/stage` 僅回預覽截圖 URL 與單次 `confirm_token`，必須人工二次勾選/點擊確認（`confirmed=true`）才呼叫 `POST /api/publish` 轉呼 `social_publish_staged(confirm_token)`，絕無單鍵直發。
+- **FR-05** (`scripts/agy-daemon`, `src/config.py`, `config/settings.yaml`, `README.md`, `docs/06_deployment_guide.md`, `.agents/skills/social-browser/SKILL.md`): `src/config.py` 新增 `UIConfig`（強制 loopback、`port=8095`、`token_file`, `pid_file`）與 `SocialConfig.publish_history_file`（支援環境變數覆蓋）；`agy-daemon` 新增 `up ui`（寫 `.runtime/ui.pid` 與 `.runtime/logs/ui.log`、等 `/health` 200）、`status` 顯示 `ui`、`down`（含 `down ui`/`down all`）釋放 PID 與清除 `.runtime/ui.token`（預設 `up`/`up llm` 維持 `llama bridge` 零 Chrome/零 UI）；同步 3 份文件與技能指南。
 
 ## 2. 驗收條件 (AC-01 ~ AC-08)
 
-- **AC-01** (FR-01): Given 已登入 JA IG 含 `svg[aria-label="投稿"]` 且動態牆含「再投稿」「投稿をシェア」；When `check_session()` 與開 Create Modal；Then 回 `authenticated` 僅點精確側欄（直開或子選單皆成功），不誤中動態牆按鈕。
-- **AC-02** (FR-01): Given JA IG 含 `svg[aria-label="検索"]` 或處於登入/2FA 頁；When `search_accounts()` / `check_session()`；Then 搜尋可觸發回候選或 `no_results`，登入/2FA 立即回 `login_required` 或 `human_verification_required`。
-- **AC-03** (FR-02): Given 雙層 `batch_meta.yaml`（`<=65536B`、白名單內）；When `load_batch_meta()`；Then `<grandchild>` 逐欄覆蓋 `<subdir>`（`extra_hashtags` 整欄取代），`batch_meta.yaml` 不計入 `1..10` 輪播上限。
-- **AC-04** (FR-02): Given 顯式參數、`batch_meta.yaml` 與 EXIF/`events_calendar.yaml`/`known_handles.yaml`；When `build_batch_draft()`；Then 嚴守三層優先序，`known_handles` 僅填 `suggested_coser_handle`（`needs_confirm=true, ready_to_stage=false`），日期/場次衝突寫 `warnings`+`ready_to_stage=false`，併用 `schedule_start`+`schedule_interval_hours>0` 按字典序錯開（否則 `schedule_at=null, schedule_mode="ig_native"`）。
-- **AC-05** (FR-02): Given 有效草稿 dict（無 `confirm_token`）；When `save_draft_bundle()`；Then 於 `.runtime/drafts/` 原子寫入 `<slug>.{json,md}` mode `0600` 且含完整摘要與無 `confirm_token`。
-- **AC-06** (FR-03): Given `10` 個註冊 MCP 工具與 Chrome 未啟動；When `social_inspect_media(include_draft_preview=True, auto_search_ig=False)`；Then 工具數 `==10`、描述皆 `<=320` 字、`0` Chrome 連線、不寫檔，且辨識 `./media_inbox/乙醚/{1,2,3}` 為 `CWT74 Day1` 與 `missing_fields=["coser_handle"]`。
-- **AC-07** (FR-03): Given Chrome 未啟動；When `social_stage_post(..., dry_run=True)`；Then `0` Chrome 連線、`0` 上傳、零 `confirm_token`，成功時寫 `0600` 草稿回 `status="draft_saved"`，失敗時回 `status="error"` 且不產檔。
-- **AC-08** (FR-04, FR-05): Given 專案工作區；When 檢視 `config/known_handles.yaml.example`、`src/agent_core.py` 與文件範本；Then 均含最新 `social_browser`/`social_inspect_media`/`inbox_search:`/`dry_run=True` 規範且無真實個資。
+- **AC-01** (FR-01): Given 同一組 `./media_inbox/` 圖片以不同順序傳入；When 計算 `compute_batch_fingerprint()`；Then 回傳完全相同之 SHA-256 集合指紋且原檔 mtime/內容/路徑零異動。
+- **AC-02** (FR-01): Given 貼文確認進入 `PUBLISHED` 或 `ig_native` `SCHEDULED`；When 呼叫 `record_publish()`；Then 以 `flock` + `umask 077` 原子寫入 `.runtime/publish_history.json`（mode `0600`）含指紋、`batch_id`、時間戳、帳號、平台與狀態。
+- **AC-03** (FR-02): Given 批次指紋已存在帳本；When `discover_inbox_batches` / `build_batch_draft` / `social_inspect_media` 執行預設掃描；Then 標記 `already_posted=true` 並跳過草稿就緒；帶 `include_already_posted=True` 或 `force_redraft=True` 時可顯式檢視/重產草稿。
+- **AC-04** (FR-02): Given MCP server 啟動；When 枚舉註冊工具；Then 工具總數 `==10`（`<=10`）且每支描述字元數 `<=320`。
+- **AC-05** (FR-03): Given Web UI 啟動；When 請求 `/api/*` 無 Token、錯 Token 或帶惡意 `Origin`/`Host`；Then 缺/錯 Token 回 `401`、惡意 `Origin`/`Host` 回 `403`、`/health` 回 `200 OK`、`.runtime/ui.token` mode 為 `0600`。
+- **AC-06** (FR-03): Given 請求 `/api/media/thumbnail?path=...` 含 `..`/絕對路徑/逃逸 symlink 或合法 JPEG 含 GPS EXIF；When 後端處理；Then 穿越請求回 `400/403` 攔截；合法圖回傳 `image/jpeg` 縮圖且無 GPS/EXIF 殘留、原檔零異動。
+- **AC-07** (FR-04): Given Web UI 編修表單與兩階段發佈 API；When 呼叫 `PUT /api/batches/{id}/meta`、`POST /api/stage`、`POST /api/publish`；Then 非白名單欄回 `400/422`、合法編修寫 `0600` 草稿或 `batch_meta.yaml`；未經 `confirm_token` 且 `confirmed=true` 之 `POST /api/publish` 一律拒斥（`400/403`），狀態介面完整涵蓋 5 態。
+- **AC-08** (FR-05): Given `scripts/agy-daemon`；When 執行 `up ui`、`status`、`down`；Then `up ui` 啟動 `127.0.0.1:8095`（寫 PID/log/0600 token）、`down` 停止 PID 並清除 `.runtime/ui.token`，預設 `up` 不啟動 Chrome 亦不啟動 UI。
 
 ## 3. 邊界條件 (EC-01 ~ EC-16)
 
-- **EC-01** [空值/缺漏]: `coser_handle` 缺漏時 `build_batch_draft()` 回 `status="needs_input"`、`missing_fields` 含 `"coser_handle"`、`draft_caption` 含 `@<TODO_COSER_HANDLE>`，不拋 `GuardError`。
-- **EC-02** [空值/缺漏]: `config/known_handles.yaml` 不存在或 `known_handles_path: null` 時回空候選，不阻斷離線草稿生成。
-- **EC-03** [極大值/溢位]: 單批媒體 `>10` 張時 `exceeds_carousel_limit=true`、`ready_to_stage=false`；`dry_run=True` 回 `status="error"` 不標示就緒且不發 `confirm_token`。
-- **EC-04** [極大值/溢位]: 合併後 hashtags `>30` 個或 `draft_caption` `>2200` 字時，`build_batch_draft()` 回 `status="invalid"` 與 `validation_errors`；`dry_run=True` 回 `status="error"` 不寫檔。
-- **EC-05** [非法格式]: 顯式 `slug` 含 `/`/`..`/`\` 或 `batch_id` 含 `..`/`\`/絕對路徑或 target 為逃出 `.runtime/drafts/` 之 symlink 時拋 `GuardError`（合法 `<subdir>/<grandchild>` 安全映射為 `<subdir>__<grandchild>`）。
-- **EC-06** [非法格式]: 傳入未知 `template_id` 時回報錯誤且不產生任何草稿檔案。
-- **EC-07** [逾時/斷線]: Chrome CDP 未啟動時 `social_inspect_media(include_draft_preview=True)` 與 `social_stage_post(dry_run=True)` 維持 `100%` 離線成功（`0` Chrome 連線）。
-- **EC-08** [逾時/斷線]: `check_session()` 在 JA IG 頁無建立按鈕且見登入 CTA（`ログイン`+`登録する`）時回 `login_required`，不誤判 `authenticated`。
-- **EC-09** [資料遺失/損毀]: 圖片缺 EXIF 或場次日曆無對應時，`missing_fields` 列缺漏欄位並以 `<TODO_*>` 標記，不拋 `GuardError`。
-- **EC-10** [資料遺失/損毀]: 單批含損毀圖片時記錄 warning，不阻塞其餘批次草稿生成。
-- **EC-11** [併發/冪等]: 重複 `save_draft_bundle()` 同一 `batch_id` 採原子替換覆蓋，不殘留 `.tmp` 半成品。
-- **EC-12** [併發/冪等]: 多次呼叫 `social_inspect_media(include_draft_preview=True)` 維持 `100%` 唯讀無磁碟寫入。
-- **EC-13** [權限/風控]: `JA_CREATE_SELECTORS` 不誤點「再投稿」/「投稿をシェア」；`draft_preview` 與 `dry_run=True` 絕不產生 `confirm_token` 且不呼叫 `social_publish_staged`。
-- **EC-14** [權限/風控]: `.runtime/drafts/*.{json,md}` 強制 `0600`（`umask 077`）；MCP 工具數維持 `10` 且單工具描述 `<=320` 字。
-- **EC-15** [權限/風控]: `batch_meta.yaml` 含未知欄位、`>65536B`、`schedule_interval_hours<=0`/單獨傳入 `schedule_start` 或 `schedule_interval_hours`、`bool`/`NaN`/`inf`、非法 handle/日期或逃逸 `media_inbox` 之 symlink 立即拋 `GuardError`；合法 `batch_meta.yaml` 不計入 `1..10` 輪播上限。
-- **EC-16** [權限/風控]: `batch_meta.yaml`/顯式日期場次與 EXIF 衝突時採顯式值、寫 `warnings` 與 `ready_to_stage=false`；`auto_search_ig=False` 時 `0` Chrome 連線。
+- **EC-01** [空值/缺漏]: `compute_batch_fingerprint([])` 空清單或缺少 `publish_history.json` 時安全回傳空/預設結果不崩潰。
+- **EC-02** [空值/缺漏]: `batch_id` 缺 `coser_handle` 或 `media_inbox/` 為空時，UI `/api/batches` 與草稿仍正常回傳 JSON，無 `500`。
+- **EC-03** [極大值/溢位]: `extra_hashtags` 合計 `>30` 個或 `caption >2200` 字或 `media_paths >10` 張時，UI 編修與 `stage` 明確拒斥（`400/422`）。
+- **EC-04** [極大值/溢位]: 大檔案（如 `>64KB`）以分塊串流計算 SHA-256，記憶體常數級不 OOM；`batch_meta.yaml` 回寫嚴守 `<=65536B`。
+- **EC-05** [非法格式]: `PUT /api/batches/{id}/meta` 含未知欄位、非法 `coser_handle`、`photo_tag_scope` 或非法 ISO `schedule_at` 時回 `400/422` 不寫檔。
+- **EC-06** [非法格式]: `UIConfig.host` 設為 `0.0.0.0` 或公網 IP 時 `load_config()` 拋 `ValueError` 拒絕綁定；非整數/超界埠號亦拒斥。
+- **EC-07** [逾時/斷線]: Chrome CDP 未啟動時 `social_inspect_media(include_already_posted=True)`、`GET /health`、`GET /api/batches`、`GET /api/status` 維持 `100%` 離線可用。
+- **EC-08** [逾時/斷線]: `POST /api/stage` 若遇 `login_required`/2FA 或 CDP 斷線時安全回報 `PAUSED_AUTH_REQUIRED` 或錯誤訊息，不崩潰、不寫入假 `PUBLISHED` 紀錄。
+- **EC-09** [資料遺失/損毀]: `.runtime/publish_history.json` 內容損毀（非合法 JSON）時自動備份為 `.corrupt.<ts>`（`0600`）並重建空帳本不遺失證據。
+- **EC-10** [資料遺失/損毀]: 縮圖 API 遇損毀圖片或不存在檔案時回 `400/404`，不導致 UI 崩潰或洩漏堆疊。
+- **EC-11** [併發/冪等]: 多執行緒/多行程併發呼叫 `record_publish()` 時受 `fcntl.flock` 序列化保護，零紀錄遺失且重複寫入同指紋+`job_id` 冪等不膨脹。
+- **EC-12** [併發/冪等]: 重複啟動或停止 `agy-daemon up ui` / `down ui` 具備冪等性，不殘留 stale PID 或孤兒 `.runtime/ui.token`。
+- **EC-13** [權限/風控]: 缺 `X-UI-Token` 或錯誤 Token 呼叫任一 `/api/*` 一律回 `401`（`hmac.compare_digest`）；帶 `Origin: https://evil.example` 或惡意 `Host` 一律回 `403`。
+- **EC-14** [權限/風控]: 縮圖 `/api/media/thumbnail` 與 `/api/screenshots/{file}` 阻擋 `..`、`%2e%2e`、絕對路徑及逃逸 symlink（`400/403`），輸出縮圖脫敏 GPS EXIF。
+- **EC-15** [權限/風控]: `POST /api/publish` 未提供 `confirm_token` 或 `confirmed!=true` 時一律拒斥（`400/403`），UI 絕不提供單鍵直發或繞過 `social_publish_staged`。
+- **EC-16** [權限/風控]: `.runtime/publish_history.json`、`.runtime/ui.token`、`.runtime/drafts/*` 強制 `0600`；`./media_inbox/` 原檔零異動；MCP 工具數 `==10` 且單描述 `<=320` 字。
 
 ## 4. 非功能需求 (NFR-01 ~ NFR-04)
 
-- **NFR-01**: MCP 總工具數 `==10`（`<=10`），單工具描述 `<=320` 字；`social_inspect_media` 預設 `auto_search_ig=False` 維持離線唯讀。
-- **NFR-02**: Stage 5 實機對已登入 JA IG 執行 `social_read(target="session")` 回 `authenticated`、`social_read(target="inbox_search:乙醚")` 回候選或 `no_results`（非 `unknown_state`），並針對 `./media_inbox/乙醚/{1,2,3}` 產出 3 批離線草稿。
-- **NFR-03**: 全專案行覆蓋率 `>=80%`、核心模組 `>=90%`、`EC-01`~`EC-16` 映射 `100%`、R3 雙跑 `0` Flaky。
-- **NFR-04**: Stage 4 掃描 `0` Secrets / `0` Critical-High-Medium / `0` 豁免。
+- **NFR-01**: MCP 總工具數 `==10`（`<=10`），單工具描述 `<=320` 字；Web UI 零重型前端/CDN 依賴、純原生 HTML/CSS/JS。
+- **NFR-02**: Stage 3B 全專案行覆蓋率 `>=80%`、核心模組（`src/social/`, `src/scheduler/`, `src/browser/guards.py`）`>=90%`、`EC-01`~`EC-16` 映射 `100%`、R3 雙跑 `0` Flaky。
+- **NFR-03**: Stage 4 資安掃描 `0` Secrets / `0` Critical-High-Medium / `0` 豁免。
+- **NFR-04**: Stage 5 實測 3x MCP stdio 10 工具、3x `http://127.0.0.1:8095/health` `200 OK`、`.runtime/ui.token` `0600`、`401/403` 防護、讀 `./media_inbox/乙醚/{1,2,3}` 原檔零異動，`down` 後全部 `STOPPED` 且埠 `8095` 與 token 釋放。
