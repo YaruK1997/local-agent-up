@@ -6,12 +6,13 @@ stay concise, deterministic, and protected by human-in-the-loop guardrails.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import inspect
 import json
 from pathlib import Path
 import shutil
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from mcp.server.mcpserver import MCPServer
 
@@ -22,7 +23,11 @@ from src.platforms.base import SocialPlatformAdapter
 from src.platforms.instagram import InstagramWebAdapter
 from src.scheduler.models import JobStatus, ScheduleJob, parse_schedule_time
 from src.scheduler.store import ScheduleStore
-from src.social.caption_builder import build_caption, validate_and_normalize_mention
+from src.social.caption_builder import (
+    MAX_CAPTION_LENGTH,
+    build_caption,
+    validate_and_normalize_mention,
+)
 from src.social.draft_builder import (
     build_batch_draft,
     compute_staggered_schedule,
@@ -100,6 +105,31 @@ def _derive_meta_dirs(target_path: Path, inbox_dir: Path) -> tuple[str | None, s
     if len(parts) == 1:
         return parts[0], None
     return parts[0], parts[1]
+
+
+def _parse_stagger_start(raw: str, timezone_name: str) -> datetime:
+    """Parse an ISO-8601 start timestamp, attaching timezone_name when naive."""
+    text = raw.strip()
+    normalized = f"{text[:-1]}+00:00" if text.endswith(("Z", "z")) else text
+    dt = datetime.fromisoformat(normalized)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=ZoneInfo(timezone_name))
+    return dt
+
+
+_DRY_RUN_TEMPLATE_VAR_KEYS: frozenset[str] = frozenset(
+    {
+        "year",
+        "month_abbr",
+        "day",
+        "event_code",
+        "day_num",
+        "coser_handle",
+        "extra_hashtags",
+        "collaborator",
+        "photo_tag_handle",
+    }
+)
 
 
 async def _run_optional_ig_search_for_drafts(
@@ -346,11 +376,20 @@ async def social_inspect_media(
         if include_draft_preview:
             batches: list[dict[str, Any]] = list(batch_data.get("batches") or [])
             metas: list[dict[str, Any]] = []
-            stagger_groups: dict[tuple[str, str, float], list[str]] = {}
+            stagger_groups: dict[tuple[str, str], dict[str, float]] = {}
 
             for batch in batches:
                 subdir_name = batch.get("subdir_name")
                 grandchild_name = batch.get("grandchild_name")
+                media_list = batch.get("media_paths") or []
+                if media_list:
+                    first_media = Path(str(media_list[0]))
+                    media_abs = (
+                        first_media if first_media.is_absolute() else (inbox_dir / first_media)
+                    )
+                    derived_sub, derived_gc = _derive_meta_dirs(media_abs, inbox_dir)
+                    if not subdir_name or (grandchild_name is None and derived_gc is not None):
+                        subdir_name, grandchild_name = derived_sub, derived_gc
                 meta = load_batch_meta(
                     subdir_name,
                     grandchild_name,
@@ -370,16 +409,19 @@ async def social_inspect_media(
                     else meta.get("schedule_interval_hours")
                 )
                 if eff_start is not None and eff_interval is not None:
-                    group_key = (str(subdir_name or ""), str(eff_start), float(eff_interval))
-                    stagger_groups.setdefault(group_key, []).append(str(batch["batch_id"]))
+                    group_key = (str(subdir_name or ""), str(eff_start))
+                    stagger_groups.setdefault(group_key, {})[str(batch["batch_id"])] = float(
+                        eff_interval
+                    )
 
             stagger_map: dict[str, str] = {}
-            for (_subdir, grp_start, grp_interval), grp_ids in stagger_groups.items():
-                stagger_map.update(
-                    compute_staggered_schedule(
-                        grp_start, grp_interval, grp_ids, timezone_name=tz
-                    )
-                )
+            for (_subdir, grp_start), grp_intervals in stagger_groups.items():
+                ordered_ids = sorted(grp_intervals)
+                curr_dt = _parse_stagger_start(grp_start, tz)
+                for idx, bid in enumerate(ordered_ids):
+                    if idx > 0:
+                        curr_dt = curr_dt + timedelta(hours=grp_intervals[ordered_ids[idx - 1]])
+                    stagger_map[bid] = curr_dt.isoformat()
 
             draft_pairs: list[tuple[dict[str, Any], dict[str, Any]]] = []
             for batch, meta in zip(batches, metas):
@@ -571,19 +613,34 @@ async def social_stage_post(
                 timezone_name=tz,
             )
 
+            dry_run_warnings: list[str] = []
+            if hashtag_placement is not None and hashtag_placement not in {"block", "inline"}:
+                raise GuardError(
+                    f"Invalid hashtag_placement {hashtag_placement!r}; expected 'block' or 'inline'."
+                )
+            if mention_mode is not None and mention_mode not in {"typeahead", "plain"}:
+                raise GuardError(
+                    f"Invalid mention_mode {mention_mode!r}; expected 'typeahead' or 'plain'."
+                )
+            if caption and len(caption) > MAX_CAPTION_LENGTH:
+                raise GuardError(
+                    f"Caption length ({len(caption)}) exceeds maximum allowed ({MAX_CAPTION_LENGTH})."
+                )
+
             explicit_overrides: dict[str, Any] = {}
-            if isinstance(template_vars, dict):
-                for key in (
-                    "year",
-                    "month_abbr",
-                    "day",
-                    "event_code",
-                    "day_num",
-                    "coser_handle",
-                    "extra_hashtags",
-                    "collaborator",
-                    "photo_tag_handle",
-                ):
+            if template_vars is not None:
+                if not isinstance(template_vars, dict):
+                    raise GuardError("template_vars must be a dictionary.")
+                unknown_vars = sorted(
+                    str(k)
+                    for k in template_vars
+                    if not isinstance(k, str) or k not in _DRY_RUN_TEMPLATE_VAR_KEYS
+                )
+                if unknown_vars:
+                    raise GuardError(
+                        f"Unknown template_vars keys in dry_run: {unknown_vars}"
+                    )
+                for key in _DRY_RUN_TEMPLATE_VAR_KEYS:
                     if key in template_vars:
                         explicit_overrides[key] = template_vars[key]
 
@@ -613,9 +670,30 @@ async def social_stage_post(
                         f"Too many photo_tag_handles ({len(norm_tags)}); "
                         f"maximum allowed is {cfg.social.max_photo_tags}."
                     )
+                if len(norm_tags) > 1:
+                    dry_run_warnings.append(
+                        f"dry_run uses only the first photo_tag_handle ({norm_tags[0]!r}) in draft "
+                        f"caption/meta; ignored extra handle(s): {norm_tags[1:]!r}."
+                    )
                 explicit_overrides["photo_tag_handle"] = norm_tags[0] if norm_tags else ""
             if hashtags is not None and "extra_hashtags" not in explicit_overrides:
                 explicit_overrides["extra_hashtags"] = list(hashtags)
+
+            live_only_ignored: list[str] = []
+            if caption:
+                live_only_ignored.append("caption")
+            if mentions is not None:
+                live_only_ignored.append("mentions")
+            if alt_text is not None:
+                live_only_ignored.append("alt_text")
+            if location is not None:
+                live_only_ignored.append("location")
+            if live_only_ignored:
+                dry_run_warnings.append(
+                    "dry_run builds from template draft; live-only parameter(s) not applied: "
+                    + ", ".join(live_only_ignored)
+                    + "."
+                )
 
             derived_batch_id = (
                 f"{subdir}/{grandchild}"
@@ -653,6 +731,8 @@ async def social_stage_post(
                 timezone_name=tz,
             )
             draft.pop("confirm_token", None)
+            if dry_run_warnings:
+                draft["warnings"].extend(dry_run_warnings)
 
             if draft["status"] == "invalid" or draft["exceeds_carousel_limit"]:
                 err_msg = (

@@ -101,8 +101,15 @@ def _resolve_inbox_dir(raw: Path | str, inbox_root: Path, label: str, *, base: P
         raise GuardError(f"Path traversal ('..') not allowed in {label}: {raw!r}")
     if raw_path.is_absolute():
         candidate = raw_path
-    elif base is not None and not (len(raw_path.parts) > 1 and raw_path.parts[0] == base.name):
-        candidate = base / raw_path
+    elif base is not None:
+        base_rel_parts = base.relative_to(inbox_root).parts
+        if (
+            len(raw_path.parts) > len(base_rel_parts)
+            and raw_path.parts[: len(base_rel_parts)] == base_rel_parts
+        ):
+            candidate = inbox_root / raw_path
+        else:
+            candidate = base / raw_path
     else:
         candidate = inbox_root / raw_path
     return _assert_path_inside(candidate, inbox_root, label)
@@ -276,6 +283,8 @@ def _read_single_batch_meta(
 ) -> dict[str, Any]:
     meta_path = dir_path / BATCH_META_FILENAME
     resolved_meta = _assert_path_inside(meta_path, inbox_root, BATCH_META_FILENAME)
+    if meta_path.is_symlink() and not resolved_meta.exists():
+        raise GuardError(f"Dangling symlink for {BATCH_META_FILENAME}: {meta_path}")
     if not resolved_meta.exists():
         return {}
     if not resolved_meta.is_file():
@@ -451,7 +460,15 @@ def _extract_auto_fields(
 
 def _values_conflict(key: str, override_val: Any, auto_val: Any) -> bool:
     if key == "month_abbr":
-        return str(override_val).strip().rstrip(".").lower() != str(auto_val).strip().rstrip(".").lower()
+        try:
+            return parse_english_month_abbr(str(override_val)) != parse_english_month_abbr(
+                str(auto_val)
+            )
+        except GuardError:
+            return (
+                str(override_val).strip().rstrip(".").lower()
+                != str(auto_val).strip().rstrip(".").lower()
+            )
     if key == "event_code":
         return str(override_val).strip().upper() != str(auto_val).strip().upper()
     return override_val != auto_val
@@ -822,6 +839,16 @@ def _atomic_write_text(target: Path, content: str) -> None:
         raise
 
 
+def _strip_confirm_tokens(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: _strip_confirm_tokens(v) for k, v in value.items() if k != "confirm_token"}
+    if isinstance(value, list):
+        return [_strip_confirm_tokens(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_strip_confirm_tokens(item) for item in value)
+    return value
+
+
 def save_draft_bundle(
     draft: dict[str, Any],
     drafts_dir: Path | str,
@@ -842,7 +869,7 @@ def save_draft_bundle(
         if target.is_symlink():
             raise GuardError(f"Refusing to overwrite symlink draft target: {target}")
 
-    clean_draft = {k: v for k, v in draft.items() if k != "confirm_token"}
+    clean_draft = _strip_confirm_tokens(draft)
     _atomic_write_text(json_path, json.dumps(clean_draft, ensure_ascii=False, indent=2) + "\n")
     _atomic_write_text(md_path, render_draft_markdown(clean_draft))
     return {
