@@ -1,0 +1,953 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Local Agent Up — 貼文審核台</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f4f6fb;
+      --panel: #ffffff;
+      --panel-alt: #f0f3f9;
+      --text: #18212f;
+      --muted: #5a677a;
+      --border: #d7dfec;
+      --accent: #3b5bdb;
+      --accent-hover: #2f4bc4;
+      --ok: #1f8a4c;
+      --ok-bg: #e7f6ed;
+      --warn: #a66000;
+      --warn-bg: #fff5e0;
+      --err: #c02a2a;
+      --err-bg: #fdecec;
+      --badge: #e6ecf8;
+      --shadow: 0 2px 10px rgba(24, 33, 47, 0.06);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Noto Sans TC", sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f141e;
+        --panel: #171e2c;
+        --panel-alt: #1e2738;
+        --text: #e8eef7;
+        --muted: #9aa8be;
+        --border: #2c3850;
+        --accent: #6c8cff;
+        --accent-hover: #839eff;
+        --ok: #5cd48f;
+        --ok-bg: rgba(45, 164, 96, 0.16);
+        --warn: #f4b756;
+        --warn-bg: rgba(244, 183, 86, 0.16);
+        --err: #ff7e7e;
+        --err-bg: rgba(255, 99, 99, 0.16);
+        --badge: #243047;
+        --shadow: 0 2px 14px rgba(0, 0, 0, 0.32);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+      box-shadow: var(--shadow);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.05rem; }
+    .token-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    input, select, textarea, button {
+      font: inherit;
+      color: var(--text);
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+    }
+    input[type="checkbox"] { width: 16px; height: 16px; padding: 0; }
+    input:focus, select:focus, textarea:focus {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+    button {
+      cursor: pointer;
+      font-weight: 600;
+      background: var(--panel-alt);
+    }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    button.primary:hover:not(:disabled) { background: var(--accent-hover); }
+    button.danger {
+      background: var(--err);
+      border-color: var(--err);
+      color: #ffffff;
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    main {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 20px;
+      display: grid;
+      gap: 18px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: minmax(320px, 1fr) minmax(360px, 1.25fr);
+      gap: 18px;
+    }
+    @media (max-width: 900px) {
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+      box-shadow: var(--shadow);
+    }
+    .card h2 {
+      margin: 0 0 12px;
+      font-size: 1rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: var(--badge);
+      color: var(--text);
+    }
+    .badge.ok { background: var(--ok-bg); color: var(--ok); }
+    .badge.warn { background: var(--warn-bg); color: var(--warn); }
+    .badge.err { background: var(--err-bg); color: var(--err); }
+    .muted { color: var(--muted); font-size: 0.88rem; }
+    .banner {
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      border: 1px solid var(--border);
+      background: var(--panel-alt);
+      margin-bottom: 10px;
+    }
+    .banner.warn { background: var(--warn-bg); color: var(--warn); border-color: var(--warn); }
+    .banner.err { background: var(--err-bg); color: var(--err); border-color: var(--err); }
+    .banner.ok { background: var(--ok-bg); color: var(--ok); border-color: var(--ok); }
+    .batch-list { display: grid; gap: 10px; max-height: 540px; overflow-y: auto; }
+    .batch-item {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      background: var(--panel-alt);
+      cursor: pointer;
+      display: grid;
+      gap: 6px;
+    }
+    .batch-item.selected { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(59, 91, 219, 0.2); }
+    .batch-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; }
+    .thumb-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+      gap: 10px;
+      margin: 10px 0;
+    }
+    .thumb-box {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--panel-alt);
+      display: flex;
+      flex-direction: column;
+    }
+    .thumb-box img {
+      width: 100%;
+      height: 130px;
+      object-fit: cover;
+      display: block;
+    }
+    .thumb-cap {
+      padding: 4px 6px;
+      font-size: 0.75rem;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    @media (max-width: 640px) { .form-grid { grid-template-columns: 1fr; } }
+    label.field { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; }
+    label.field.full { grid-column: 1 / -1; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
+    pre.caption-box {
+      margin: 8px 0 0;
+      padding: 12px;
+      border-radius: 8px;
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.86rem;
+    }
+    .preview-shot {
+      max-width: 100%;
+      max-height: 420px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      margin-top: 10px;
+      display: block;
+    }
+    .status-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .stat-tile {
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .stat-num { font-size: 1.4rem; font-weight: 700; }
+    .status-list { display: grid; gap: 6px; max-height: 260px; overflow-y: auto; }
+    .status-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--panel-alt);
+      font-size: 0.85rem;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>Local Agent Up 審核台</span>
+      <span id="connBadge" class="badge">未連線</span>
+    </div>
+    <div class="token-bar">
+      <input id="tokenInput" type="password" size="28" autocomplete="off" placeholder="貼上 .runtime/ui.token" aria-label="UI Token" />
+      <button id="connectBtn" class="primary" type="button">連線 / 重新整理</button>
+      <button id="clearTokenBtn" type="button">清除 Token</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="globalAlert" class="banner hidden" role="status"></div>
+
+    <div class="grid-2">
+      <section class="card">
+        <h2>
+          <span>Media Inbox 批次</span>
+          <label class="muted" style="display:flex;align-items:center;gap:6px;font-weight:400;">
+            <input id="showPostedToggle" type="checkbox" />
+            顯示已發佈批次
+          </label>
+        </h2>
+        <div id="inboxWarnings"></div>
+        <div id="batchList" class="batch-list">
+          <div class="muted">請先輸入 `.runtime/ui.token` 並點擊連線。</div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>
+          <span>批次預覽與 Metadata 編輯</span>
+          <span id="selectedBatchBadge" class="badge">尚未選擇</span>
+        </h2>
+        <div id="carouselWarning" class="banner warn hidden"></div>
+        <div id="exifSummary" class="muted">選擇左側批次即可檢視縮圖、EXIF 與活動比對結果。</div>
+        <div id="thumbStrip" class="thumb-strip"></div>
+
+        <form id="metaForm" class="form-grid" novalidate>
+          <label class="field">
+            <span>Coser Handle（不含 @）</span>
+            <input id="fieldCoser" type="text" placeholder="example_coser" />
+          </label>
+          <label class="field">
+            <span>Collaborator（不含 @）</span>
+            <input id="fieldCollab" type="text" placeholder="yaru_tsukumo" />
+          </label>
+          <label class="field">
+            <span>Photo Tag Scope</span>
+            <select id="fieldTagScope">
+              <option value="first">first（僅首圖）</option>
+              <option value="all">all（全部圖片）</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Schedule Mode</span>
+            <select id="fieldScheduleMode">
+              <option value="ig_native">ig_native</option>
+              <option value="local_queue">local_queue</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>排程時間（ISO-8601）</span>
+            <input id="fieldScheduleAt" type="text" placeholder="2026-12-30T20:00:00+08:00" />
+          </label>
+          <label class="field">
+            <span>Aspect Ratio</span>
+            <select id="fieldAspect">
+              <option value="original">original</option>
+              <option value="1:1">1:1</option>
+              <option value="4:5">4:5</option>
+              <option value="16:9">16:9</option>
+            </select>
+          </label>
+          <label class="field full">
+            <span>Extra Hashtags（以逗號或空白分隔）</span>
+            <input id="fieldHashtags" type="text" placeholder="#cosplay #ff46" />
+          </label>
+        </form>
+        <div class="actions">
+          <button id="saveDraftBtn" type="button" disabled>儲存草稿 (.runtime/drafts/)</button>
+          <button id="saveBatchMetaBtn" type="button" disabled>寫入 batch_meta.yaml</button>
+        </div>
+        <div class="muted" style="margin-top:10px;">草稿文案預覽：</div>
+        <pre id="draftCaptionPreview" class="caption-box">（尚無文案預覽）</pre>
+      </section>
+    </div>
+
+    <section class="card">
+      <h2>
+        <span>兩段式暫存與發佈確認（安全紅線：禁止一鍵直接發佈）</span>
+        <span id="stageStatusBadge" class="badge">未暫存</span>
+      </h2>
+      <div class="actions" style="margin-top:0;">
+        <button id="stageBtn" class="primary" type="button" disabled>1. 暫存並產生預覽</button>
+        <label style="display:flex;align-items:center;gap:6px;font-size:0.86rem;">
+          <input id="forceRedraftToggle" type="checkbox" />
+          強制重新草擬（忽略已發佈指紋）
+        </label>
+      </div>
+      <div id="stageResultArea" class="hidden" style="margin-top:12px;">
+        <div id="stageMessage" class="banner"></div>
+        <img id="previewScreenshotImg" class="preview-shot hidden" alt="暫存預覽截圖" />
+        <div class="muted" style="margin-top:8px;">暫存文案確認：</div>
+        <pre id="stagedCaptionBox" class="caption-box"></pre>
+        <div class="actions">
+          <label style="display:flex;align-items:center;gap:8px;font-weight:600;">
+            <input id="confirmCheckbox" type="checkbox" />
+            我已確認預覽圖與文案無誤
+          </label>
+          <button id="publishBtn" class="danger" type="button" disabled>2. 確認排程／發佈</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>
+        <span>任務與歷史狀態（離線可讀）</span>
+        <button id="refreshStatusBtn" type="button">重新整理狀態</button>
+      </h2>
+      <div id="statusTiles" class="status-grid"></div>
+      <div id="statusItems" class="status-list"></div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const TOKEN_KEY = "local_agent_ui_token";
+      const STATES = [
+        { key: "DRAFT", label: "草稿 (DRAFT)" },
+        { key: "PENDING_APPROVAL", label: "待核准 (PENDING_APPROVAL)" },
+        { key: "SCHEDULED", label: "已排程 (SCHEDULED)" },
+        { key: "PUBLISHED", label: "已發佈 (PUBLISHED)" },
+        { key: "PAUSED_AUTH_REQUIRED", label: "需重新登入 (PAUSED_AUTH_REQUIRED)" }
+      ];
+
+      let batches = [];
+      let selectedBatch = null;
+      let stagedToken = null;
+      let thumbObjectUrls = [];
+      let previewObjectUrl = null;
+
+      const el = (id) => document.getElementById(id);
+      const tokenInput = el("tokenInput");
+      const connBadge = el("connBadge");
+      const globalAlert = el("globalAlert");
+      const showPostedToggle = el("showPostedToggle");
+      const inboxWarnings = el("inboxWarnings");
+      const batchList = el("batchList");
+      const selectedBatchBadge = el("selectedBatchBadge");
+      const carouselWarning = el("carouselWarning");
+      const exifSummary = el("exifSummary");
+      const thumbStrip = el("thumbStrip");
+      const saveDraftBtn = el("saveDraftBtn");
+      const saveBatchMetaBtn = el("saveBatchMetaBtn");
+      const draftCaptionPreview = el("draftCaptionPreview");
+      const stageBtn = el("stageBtn");
+      const forceRedraftToggle = el("forceRedraftToggle");
+      const stageStatusBadge = el("stageStatusBadge");
+      const stageResultArea = el("stageResultArea");
+      const stageMessage = el("stageMessage");
+      const previewScreenshotImg = el("previewScreenshotImg");
+      const stagedCaptionBox = el("stagedCaptionBox");
+      const confirmCheckbox = el("confirmCheckbox");
+      const publishBtn = el("publishBtn");
+      const statusTiles = el("statusTiles");
+      const statusItems = el("statusItems");
+
+      function clearChildren(node) {
+        while (node.firstChild) {
+          node.removeChild(node.firstChild);
+        }
+      }
+
+      function revokeThumbUrls() {
+        while (thumbObjectUrls.length) {
+          URL.revokeObjectURL(thumbObjectUrls.pop());
+        }
+      }
+
+      function revokePreviewUrl() {
+        if (previewObjectUrl) {
+          URL.revokeObjectURL(previewObjectUrl);
+          previewObjectUrl = null;
+        }
+      }
+
+      function getToken() {
+        return (sessionStorage.getItem(TOKEN_KEY) || "").trim();
+      }
+
+      function setToken(val) {
+        if (val) {
+          sessionStorage.setItem(TOKEN_KEY, val.trim());
+        } else {
+          sessionStorage.removeItem(TOKEN_KEY);
+        }
+      }
+
+      function showAlert(text, kind) {
+        if (!text) {
+          globalAlert.classList.add("hidden");
+          globalAlert.textContent = "";
+          return;
+        }
+        globalAlert.className = "banner" + (kind ? " " + kind : "");
+        globalAlert.textContent = text;
+      }
+
+      function setConn(text, kind) {
+        connBadge.className = "badge" + (kind ? " " + kind : "");
+        connBadge.textContent = text;
+      }
+
+      async function apiFetch(url, options) {
+        const token = getToken();
+        if (!token) {
+          throw new Error("尚未設定 X-UI-Token。");
+        }
+        const headers = Object.assign({}, (options && options.headers) || {}, {
+          "X-UI-Token": token
+        });
+        const resp = await fetch(url, Object.assign({}, options || {}, { headers }));
+        if (!resp.ok) {
+          let detail = "HTTP " + resp.status;
+          try {
+            const data = await resp.json();
+            if (data && data.detail) {
+              detail = String(data.detail);
+            }
+          } catch (_err) {
+            // keep HTTP status text
+          }
+          throw new Error(detail);
+        }
+        return resp;
+      }
+
+      async function fetchAuthBlobUrl(url) {
+        const resp = await apiFetch(url, { method: "GET" });
+        const blob = await resp.blob();
+        return URL.createObjectURL(blob);
+      }
+
+      function resetStagePanel() {
+        stagedToken = null;
+        confirmCheckbox.checked = false;
+        publishBtn.disabled = true;
+        stageStatusBadge.className = "badge";
+        stageStatusBadge.textContent = "未暫存";
+        stageResultArea.classList.add("hidden");
+        previewScreenshotImg.classList.add("hidden");
+        previewScreenshotImg.removeAttribute("src");
+        revokePreviewUrl();
+      }
+
+      function makeBadge(text, kind) {
+        const span = document.createElement("span");
+        span.className = "badge" + (kind ? " " + kind : "");
+        span.textContent = text;
+        return span;
+      }
+
+      function renderBatchList() {
+        clearChildren(batchList);
+        if (!batches.length) {
+          const empty = document.createElement("div");
+          empty.className = "muted";
+          empty.textContent = "目前沒有可顯示的批次。";
+          batchList.appendChild(empty);
+          return;
+        }
+        batches.forEach((b) => {
+          const card = document.createElement("div");
+          card.className = "batch-item";
+          if (selectedBatch && selectedBatch.batch_id === b.batch_id) {
+            card.classList.add("selected");
+          }
+          const top = document.createElement("div");
+          top.className = "batch-row";
+          const title = document.createElement("strong");
+          title.textContent = b.batch_id || "(未命名批次)";
+          top.appendChild(title);
+
+          const tags = document.createElement("div");
+          tags.style.display = "flex";
+          tags.style.gap = "4px";
+          tags.style.flexWrap = "wrap";
+          const count = Array.isArray(b.relative_media_paths) ? b.relative_media_paths.length : 0;
+          tags.appendChild(makeBadge(count + " 張媒體", ""));
+          if (b.already_posted) {
+            tags.appendChild(makeBadge("已發佈/排程", "warn"));
+          }
+          if (b.carousel_aspect_warning) {
+            tags.appendChild(makeBadge("比例混搭警示", "warn"));
+          }
+          const draftStatus = b.draft && b.draft.status ? String(b.draft.status) : "";
+          if (draftStatus === "ready") {
+            tags.appendChild(makeBadge("可暫存", "ok"));
+          } else if (draftStatus === "invalid") {
+            tags.appendChild(makeBadge("驗證錯誤", "err"));
+          } else if (draftStatus) {
+            tags.appendChild(makeBadge(draftStatus, ""));
+          }
+          top.appendChild(tags);
+          card.appendChild(top);
+
+          const metaLine = document.createElement("div");
+          metaLine.className = "muted";
+          const q = b.coser_search_query ? "搜尋詞: " + b.coser_search_query : "無搜尋詞";
+          const ev = b.matched_event && b.matched_event.event_code
+            ? " | 活動: " + b.matched_event.event_code + " D" + (b.matched_event.day_num || "?")
+            : "";
+          metaLine.textContent = q + ev;
+          card.appendChild(metaLine);
+
+          card.addEventListener("click", () => selectBatch(b));
+          batchList.appendChild(card);
+        });
+      }
+
+      async function loadThumbnails(relPaths) {
+        revokeThumbUrls();
+        clearChildren(thumbStrip);
+        if (!Array.isArray(relPaths) || !relPaths.length) {
+          return;
+        }
+        for (const relPath of relPaths) {
+          const box = document.createElement("div");
+          box.className = "thumb-box";
+          const img = document.createElement("img");
+          img.alt = relPath;
+          const cap = document.createElement("div");
+          cap.className = "thumb-cap";
+          cap.textContent = relPath.split("/").pop() || relPath;
+          box.appendChild(img);
+          box.appendChild(cap);
+          thumbStrip.appendChild(box);
+          try {
+            const url = "/api/media/thumbnail?path=" + encodeURIComponent(relPath);
+            const blobUrl = await fetchAuthBlobUrl(url);
+            thumbObjectUrls.push(blobUrl);
+            img.src = blobUrl;
+          } catch (err) {
+            cap.textContent = "縮圖失敗: " + err.message;
+          }
+        }
+      }
+
+      function populateMetaForm(batch) {
+        const draft = batch.draft || {};
+        const fields = draft.fields || {};
+        el("fieldCoser").value = draft.coser_handle || draft.suggested_coser_handle || "";
+        el("fieldCollab").value = fields.collaborator || "";
+        el("fieldTagScope").value = fields.photo_tag_scope || "first";
+        el("fieldScheduleMode").value = draft.schedule_mode || "ig_native";
+        el("fieldScheduleAt").value = draft.schedule_at || "";
+        el("fieldAspect").value = fields.aspect_ratio || "original";
+        el("fieldHashtags").value = Array.isArray(draft.extra_hashtags)
+          ? draft.extra_hashtags.join(" ")
+          : "";
+        draftCaptionPreview.textContent = draft.draft_caption || "（尚無文案預覽）";
+      }
+
+      function selectBatch(batch) {
+        selectedBatch = batch;
+        resetStagePanel();
+        renderBatchList();
+        selectedBatchBadge.textContent = batch.batch_id || "未命名";
+        selectedBatchBadge.className = "badge ok";
+        saveDraftBtn.disabled = false;
+        saveBatchMetaBtn.disabled = false;
+        stageBtn.disabled = false;
+
+        if (batch.carousel_aspect_warning) {
+          carouselWarning.classList.remove("hidden");
+          carouselWarning.textContent = batch.carousel_aspect_warning;
+        } else {
+          carouselWarning.classList.add("hidden");
+          carouselWarning.textContent = "";
+        }
+
+        const exifParts = [];
+        if (batch.matched_event && batch.matched_event.event_code) {
+          exifParts.push("活動比對: " + batch.matched_event.event_code + " Day" + (batch.matched_event.day_num || "?"));
+        }
+        const exifArr = Array.isArray(batch.exif_summary) ? batch.exif_summary : [];
+        if (exifArr.length && exifArr[0].year) {
+          exifParts.push(
+            "EXIF 日期: " + exifArr[0].year + "-" + (exifArr[0].month_abbr || "?") + "-" + (exifArr[0].day || "?")
+          );
+        }
+        exifSummary.textContent = exifParts.length ? exifParts.join(" ｜ ") : "無 EXIF 或活動比對資訊。";
+
+        populateMetaForm(batch);
+        loadThumbnails(batch.relative_media_paths || []);
+      }
+
+      async function loadBatches() {
+        clearChildren(inboxWarnings);
+        const includePosted = showPostedToggle.checked ? "true" : "false";
+        const forceRedraft = forceRedraftToggle.checked ? "true" : "false";
+        const resp = await apiFetch(
+          "/api/batches?include_already_posted=" + includePosted + "&force_redraft=" + forceRedraft,
+          { method: "GET" }
+        );
+        const data = await resp.json();
+        batches = Array.isArray(data.batches) ? data.batches : [];
+        const notes = [];
+        if (data.already_posted_skipped) {
+          notes.push("已略過 " + data.already_posted_skipped + " 個已發佈/排程批次。");
+        }
+        if (Array.isArray(data.warnings)) {
+          data.warnings.forEach((w) => notes.push(String(w)));
+        }
+        notes.forEach((n) => {
+          const b = document.createElement("div");
+          b.className = "banner warn";
+          b.textContent = n;
+          inboxWarnings.appendChild(b);
+        });
+        renderBatchList();
+        if (selectedBatch) {
+          const updated = batches.find((x) => x.batch_id === selectedBatch.batch_id);
+          if (updated) {
+            selectedBatch = updated;
+            populateMetaForm(updated);
+          }
+        }
+      }
+
+      async function loadStatus() {
+        const resp = await apiFetch("/api/status", { method: "GET" });
+        const data = await resp.json();
+        const counts = data.counts || {};
+        const buckets = data.buckets || {};
+
+        clearChildren(statusTiles);
+        clearChildren(statusItems);
+
+        STATES.forEach((st) => {
+          const tile = document.createElement("div");
+          tile.className = "stat-tile";
+          const lbl = document.createElement("div");
+          lbl.className = "muted";
+          lbl.textContent = st.label;
+          const num = document.createElement("div");
+          num.className = "stat-num";
+          num.textContent = String(counts[st.key] || 0);
+          tile.appendChild(lbl);
+          tile.appendChild(num);
+          statusTiles.appendChild(tile);
+
+          const items = Array.isArray(buckets[st.key]) ? buckets[st.key] : [];
+          items.forEach((item) => {
+            const row = document.createElement("div");
+            row.className = "status-row";
+            const left = document.createElement("span");
+            left.textContent =
+              (item.batch_id || item.slug || item.job_id || "(項目)") +
+              (item.schedule_at ? " ｜ " + item.schedule_at : "");
+            const right = document.createElement("div");
+            right.style.display = "flex";
+            right.style.gap = "6px";
+            right.appendChild(makeBadge(item.source || "unknown", ""));
+            const kind =
+              st.key === "PUBLISHED" ? "ok" : st.key === "PAUSED_AUTH_REQUIRED" ? "err" : "";
+            right.appendChild(makeBadge(st.key, kind));
+            row.appendChild(left);
+            row.appendChild(right);
+            statusItems.appendChild(row);
+          });
+        });
+
+        if (!statusItems.firstChild) {
+          const empty = document.createElement("div");
+          empty.className = "muted";
+          empty.textContent = "目前尚無草稿、排程或發佈紀錄。";
+          statusItems.appendChild(empty);
+        }
+      }
+
+      function buildMetaPayload(target) {
+        const payload = { target };
+        const coser = el("fieldCoser").value.trim();
+        if (coser) payload.coser_handle = coser;
+        const collab = el("fieldCollab").value.trim();
+        payload.collaborator = collab;
+        payload.photo_tag_scope = el("fieldTagScope").value;
+        payload.schedule_mode = el("fieldScheduleMode").value;
+        const sch = el("fieldScheduleAt").value.trim();
+        if (sch) payload.schedule_at = sch;
+        payload.aspect_ratio = el("fieldAspect").value;
+        const rawTags = el("fieldHashtags").value.trim();
+        payload.extra_hashtags = rawTags
+          ? rawTags.split(/[\s,]+/).map((t) => t.trim()).filter(Boolean)
+          : [];
+        return payload;
+      }
+
+      async function saveMeta(target) {
+        if (!selectedBatch) return;
+        try {
+          const url =
+            "/api/batches/" +
+            selectedBatch.batch_id.split("/").map(encodeURIComponent).join("/") +
+            "/meta";
+          const resp = await apiFetch(url, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(buildMetaPayload(target))
+          });
+          const data = await resp.json();
+          if (data.draft && data.draft.draft_caption !== undefined) {
+            draftCaptionPreview.textContent = data.draft.draft_caption || "（尚無文案預覽）";
+          }
+          showAlert(
+            target === "batch_meta" ? "已寫入 batch_meta.yaml。" : "已儲存草稿至 .runtime/drafts/。",
+            "ok"
+          );
+          await loadBatches();
+          await loadStatus();
+        } catch (err) {
+          showAlert("儲存失敗: " + err.message, "err");
+        }
+      }
+
+      async function runStage() {
+        if (!selectedBatch) return;
+        resetStagePanel();
+        const mediaPaths = selectedBatch.relative_media_paths || [];
+        const rawTags = el("fieldHashtags").value.trim();
+        const extraTags = rawTags
+          ? rawTags.split(/[\s,]+/).map((t) => t.trim()).filter(Boolean)
+          : [];
+        const payload = {
+          batch_id: selectedBatch.batch_id,
+          media_paths: mediaPaths,
+          caption: draftCaptionPreview.textContent === "（尚無文案預覽）"
+            ? ""
+            : draftCaptionPreview.textContent,
+          force_redraft: forceRedraftToggle.checked,
+          aspect_ratio: el("fieldAspect").value,
+          schedule_mode: el("fieldScheduleMode").value,
+          photo_tag_scope: el("fieldTagScope").value,
+          extra_hashtags: extraTags
+        };
+        const coser = el("fieldCoser").value.trim();
+        if (coser) payload.coser_handle = coser;
+        const collab = el("fieldCollab").value.trim();
+        if (collab) payload.collaborator = collab;
+        const sch = el("fieldScheduleAt").value.trim();
+        if (sch) payload.schedule_at = sch;
+
+        try {
+          stageStatusBadge.textContent = "暫存中...";
+          const resp = await apiFetch("/api/stage", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          });
+          const data = await resp.json();
+          stageResultArea.classList.remove("hidden");
+          stagedCaptionBox.textContent = data.caption_preview || data.caption || payload.caption || "";
+
+          if (data.status === "PAUSED_AUTH_REQUIRED") {
+            stageStatusBadge.className = "badge err";
+            stageStatusBadge.textContent = "PAUSED_AUTH_REQUIRED";
+            stageMessage.className = "banner err";
+            stageMessage.textContent =
+              data.message || "Instagram 需要重新登入或人工驗證，請於可見 Chrome 視窗完成後重試。";
+            return;
+          }
+          if (data.status === "error" || data.status === "already_posted") {
+            stageStatusBadge.className = "badge warn";
+            stageStatusBadge.textContent = data.status;
+            stageMessage.className = "banner warn";
+            stageMessage.textContent = data.error || data.message || JSON.stringify(data);
+            return;
+          }
+
+          if (data.preview_screenshot_url) {
+            try {
+              const blobUrl = await fetchAuthBlobUrl(data.preview_screenshot_url);
+              revokePreviewUrl();
+              previewObjectUrl = blobUrl;
+              previewScreenshotImg.src = blobUrl;
+              previewScreenshotImg.classList.remove("hidden");
+            } catch (_err) {
+              previewScreenshotImg.classList.add("hidden");
+            }
+          }
+
+          stagedToken = typeof data.confirm_token === "string" ? data.confirm_token : null;
+          stageStatusBadge.className = stagedToken ? "badge ok" : "badge warn";
+          stageStatusBadge.textContent = stagedToken ? "待人工確認" : (data.status || "已回應");
+          stageMessage.className = stagedToken ? "banner ok" : "banner warn";
+          stageMessage.textContent =
+            data.message ||
+            (stagedToken
+              ? "已產生暫存預覽。請勾選確認後再點擊「2. 確認排程／發佈」。"
+              : "未取得 confirm_token。");
+          await loadStatus();
+        } catch (err) {
+          stageStatusBadge.className = "badge err";
+          stageStatusBadge.textContent = "暫存失敗";
+          showAlert("暫存失敗: " + err.message, "err");
+        }
+      }
+
+      async function runPublish() {
+        if (!stagedToken || !confirmCheckbox.checked) {
+          showAlert("請先完成暫存並勾選確認核取方塊。", "warn");
+          return;
+        }
+        publishBtn.disabled = true;
+        try {
+          const resp = await apiFetch("/api/publish", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              confirm_token: stagedToken,
+              confirmed: true,
+              platform: "instagram"
+            })
+          });
+          const data = await resp.json();
+          const st = data.status || "done";
+          stageStatusBadge.className = st === "error" ? "badge err" : "badge ok";
+          stageStatusBadge.textContent = st;
+          stageMessage.className = st === "error" ? "banner err" : "banner ok";
+          stageMessage.textContent = data.message || data.error || ("已完成：" + st);
+          stagedToken = null;
+          confirmCheckbox.checked = false;
+          await loadBatches();
+          await loadStatus();
+        } catch (err) {
+          showAlert("發佈/排程失敗: " + err.message, "err");
+          publishBtn.disabled = !(stagedToken && confirmCheckbox.checked);
+        }
+      }
+
+      async function connectAndRefresh() {
+        const entered = tokenInput.value.trim();
+        if (entered) {
+          setToken(entered);
+        }
+        if (!getToken()) {
+          setConn("未設定 Token", "warn");
+          showAlert("請貼上 .runtime/ui.token 內容後再連線。", "warn");
+          return;
+        }
+        try {
+          setConn("連線中...", "");
+          showAlert("", "");
+          await loadBatches();
+          await loadStatus();
+          setConn("已連線", "ok");
+        } catch (err) {
+          setConn("驗證失敗", "err");
+          showAlert("連線失敗: " + err.message, "err");
+        }
+      }
+
+      el("connectBtn").addEventListener("click", connectAndRefresh);
+      el("clearTokenBtn").addEventListener("click", () => {
+        setToken("");
+        tokenInput.value = "";
+        batches = [];
+        selectedBatch = null;
+        resetStagePanel();
+        revokeThumbUrls();
+        clearChildren(thumbStrip);
+        clearChildren(batchList);
+        setConn("已清除 Token", "");
+        showAlert("已清除 sessionStorage 中的 Token。", "");
+      });
+      showPostedToggle.addEventListener("change", () => { if (getToken()) loadBatches(); });
+      forceRedraftToggle.addEventListener("change", () => { if (getToken()) loadBatches(); });
+      saveDraftBtn.addEventListener("click", () => saveMeta("draft"));
+      saveBatchMetaBtn.addEventListener("click", () => saveMeta("batch_meta"));
+      stageBtn.addEventListener("click", runStage);
+      confirmCheckbox.addEventListener("change", () => {
+        publishBtn.disabled = !(stagedToken && confirmCheckbox.checked);
+      });
+      publishBtn.addEventListener("click", runPublish);
+      el("refreshStatusBtn").addEventListener("click", () => { if (getToken()) loadStatus(); });
+
+      const saved = getToken();
+      if (saved) {
+        tokenInput.value = saved;
+        connectAndRefresh();
+      }
+    })();
+  </script>
+</body>
+</html>
