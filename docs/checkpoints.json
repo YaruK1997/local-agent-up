@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "execution_mode": "FULL_AUTO",
-  "last_good_checkpoint": "CP-1",
+  "last_good_checkpoint": "CP-2",
   "total_rollbacks": 0,
   "rollback_history": [],
   "checkpoints": [
@@ -44,9 +44,9 @@
     {
       "name": "CP-2",
       "stage": "STAGE_2",
-      "git_tag": "cp/CP-2-20261223_061803",
-      "commit_sha": "20c6a50fcbd7162c8b097526ddbf6f78b8f949a4",
-      "created_at": "2026-12-23T06:18:03+00:00",
+      "git_tag": "cp/CP-2-20261223_075022",
+      "commit_sha": "568528945b33c8e77c61c41a560bb6b9fff67d2e",
+      "created_at": "2026-12-23T07:50:22+00:00",
       "rollback_count": 0,
       "snapshot_dir": ".scratch/checkpoints/CP-2",
       "snapshot_files": [
@@ -57,7 +57,7 @@
         "gates.yml",
         "docs/cache/"
       ],
-      "verification_note": "All v0.6.2 worktrees merged; W4 Gate 2 Round 2 passed (0 Critical, 0 Important, 9/9 closed, 202 passed)"
+      "verification_note": "T-701/702/703 merged, W4 Gate 2 PASS (0 Critical, 0 Important)"
     },
     {
       "name": "CP-3",

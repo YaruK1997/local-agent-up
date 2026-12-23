@@ -159,6 +159,7 @@ async def test_t_r1_ac_06_and_ac_07_backward_compatible_immediate_and_ig_native(
             caption="Native schedule post",
             schedule_at=future_at,
             schedule_mode="ig_native",
+            force_redraft=True,
         )
     )
     assert native_stage["status"] == "staged_pending_confirmation"

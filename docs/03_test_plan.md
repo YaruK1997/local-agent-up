@@ -1,6 +1,40 @@
-# 階段 3A 測試計畫 (`docs/03_test_plan.md`, `v0.6.2`)
+# 階段 3A 測試計畫 (`docs/03_test_plan.md`, `v0.7.0`)
 
-## 0. `v0.6.2` 離線確定性測試計畫與追溯矩陣
+## 0. `v0.7.0` 離線確定性測試計畫與追溯矩陣
+
+### 確定性閘門門檻（`gates.yml` 維持不變）
+- **全域行覆蓋率**：`>= 80%`（由 `tools/run_stage3b.py` R1 透過 Python 3.12 `sys.monitoring` 收集）。
+- **核心模組覆蓋率**：`>= 90%`（`src/social/`、`src/scheduler/`、`src/browser/guards.py`）。
+- **邊界條件對應率**：`EC-01` ~ `EC-16` `100%`（16/16 全部明確標註於 `tests/test_v070_ui_and_publish_history.py` 之函式名稱與 docstring）。
+- **R3 雙跑防抖與乾淨隔離**：所有測試 100% 隔離於 `tmp_path`（`0` 真實 Chrome、`0` 網路、絕不碰觸 `./media_inbox/`、`./chrome-profile/` 或 `./.runtime/`），連續雙跑 `0` Flaky。
+
+### `v0.7.0` 需求與邊界條件追溯矩陣 (`AC-01`..`AC-08`, `EC-01`..`EC-16`)
+
+| 需求 / 邊界 ID | 測試函式 (`tests/test_v070_ui_and_publish_history.py`) | 驗證重點 |
+| :--- | :--- | :--- |
+| `AC-01`, `EC-01`, `EC-04`, `EC-16` | `test_ac01_ec01_ec04_ec16_compute_fingerprint_order_independent_streaming_and_readonly` | 空清單回 `("", [])`、非法 `chunk_size`、`>64KB` 分塊串流 SHA-256、排序無關集合指紋、原檔 bytes 與 `mtime_ns` 零異動 |
+| `AC-02`, `EC-01`, `EC-11`, `EC-16` | `test_ac02_ec01_ec11_ec16_publish_history_store_atomic_0600_dedup_and_promote` | 缺檔安全回傳、非法狀態/空指紋拒斥、`0600` 權限與 lock 檔、`job_id`/批次冪等更新、`PUBLISHED` 優先於 `SCHEDULED`、`list_entries` 篩選與寫入失敗清 `.tmp` |
+| `EC-09`, `EC-16` | `test_ec09_ec16_publish_history_corrupt_json_backup_0600_and_recovery` | 損毀 JSON / 非法 schema 自動備份 `.corrupt.<ts>` (`0600`) 並重建空帳本、連續損毀 `_1` 後綴、舊版 list root 相容 |
+| `EC-11`, `EC-16` | `test_ec11_ec16_publish_history_multithread_flock_concurrency` | 8 執行緒併發寫入 40 筆與重複寫入，`fcntl.flock` 零遺失、冪等、`0600`、無 `.tmp` 殘留 |
+| `AC-03`, `EC-10` | `test_ac03_ec10_inbox_discovery_already_posted_skip_and_include` | `discover_inbox_batches` 預設跳過已發批次、`include_already_posted=True` 標記回傳、單檔檢視、損毀圖片不阻塞其餘批次 |
+| `AC-03`, `EC-02` | `test_ac03_ec02_draft_builder_already_posted_force_redraft_and_markdown` | 缺 `coser_handle` 回 `needs_input`；`already_posted` 阻擋就緒並可用 `force_redraft=True` 覆寫；`render_draft_markdown` 輸出指紋與狀態 |
+| `AC-04`, `EC-16` | `test_ac04_ec16_mcp_tool_count_and_description_budget` | MCP 註冊工具總數 `== 10` (`<=10`)，每支描述 `<= 320` 字元 |
+| `AC-03`, `EC-07` | `test_ac03_ec07_mcp_social_inspect_media_offline_dedup_and_include_flag` | 全程禁用 Chrome；`social_inspect_media` 預設跳過已發批次、`include_already_posted=True` 離線完整回傳（含單檔模式） |
+| `AC-02`, `AC-03`, `EC-16` | `test_ac02_ac03_ec16_mcp_stage_and_publish_history_recording_and_block` | 重複 `dry_run`/live stage 無 `force_redraft` 阻擋且無 `confirm_token`；`PUBLISHED` 與 `ig_native` `SCHEDULED` 自動入帳 (`0600`)；`local_queue` 核准不提早寫入 `PUBLISHED` |
+| `AC-02`, `EC-16` | `test_ac02_ec16_scheduler_worker_writes_published_to_isolated_history_store` | `ScheduleWorker._process_single_job` 寫入隔離 `history_store` (`0600`)，且自訂 `queue_path` 時預設帳本同步隔離 |
+| `EC-06`, `AC-05` | `test_ec06_ac05_ui_config_loopback_validation_and_env_overrides` | `UIConfig` 拒斥 `0.0.0.0`/公網 IP/`bool`/超界埠號；支援 IPv6 `[::1]`、`UI_HOST`/`UI_PORT`/`LOCAL_AGENT_RUNTIME_DIR`/`LOCAL_AGENT_DATA_DIR` 環境變數覆寫與 `SocialConfig.publish_history_file` |
+| `AC-05`, `EC-07`, `EC-13`, `EC-16` | `test_ac05_ec07_ec13_ec16_ui_health_token_lifecycle_csrf_and_html_safety` | 非 loopback `create_app` 拒斥；lifespan 建 `0600` token 並於關閉清除；`/health` `200` 與安全標頭；HTML 零 CDN/零 `innerHTML`/零外洩 token；全 7 個 `/api/*` 缺/錯 Token 回 `401`；惡意 `Host`/`Origin` 回 `403`；合法 `Origin`（含尾斜線 `/`）通過 |
+| `EC-02`, `AC-03`, `EC-07` | `test_ec02_ac03_ec07_ui_batches_empty_missing_coser_and_dedup_toggles` | 空/缺 inbox 與缺 `coser_handle` 回 `200` JSON 無 `500`；`include_already_posted` 與 `force_redraft` 離線切換正確 |
+| `AC-06`, `EC-10`, `EC-14`, `EC-16` | `test_ac06_ec10_ec14_ec16_ui_thumbnail_guards_and_gps_stripping` | 縮圖阻擋 `..`/`%2e%2e`/`%252e%252e`/反斜線/絕對路徑/逃逸與懸空 symlink；缺檔 `404`、損毀/不支援/目錄 `400`；含 GPS JPEG 與 RGBA PNG 回 `image/jpeg` 且零 EXIF/GPS、原檔零異動 |
+| `AC-07`, `EC-03`, `EC-04`, `EC-05`, `EC-14`, `EC-16` | `test_ac07_ec03_ec04_ec05_ec14_ec16_ui_meta_update_draft_and_batch_meta` | 壞 JSON/未知欄/非法 `coser_handle`/`photo_tag_scope`/`schedule_at`/超量 hashtags 全回 `400/422`；`>65536B` `batch_meta.yaml` 拒斥；symlink 拒斥；合法寫入 `0600` 草稿與 `batch_meta.yaml` |
+| `AC-07`, `EC-07` | `test_ac07_ec07_ui_status_all_five_states_offline` | `GET /api/status` 離線彙整五態（`DRAFT`/`PENDING_APPROVAL`/`SCHEDULED`/`PUBLISHED`/`PAUSED_AUTH_REQUIRED`）、依 `job_id` 去重、不外洩 `confirm_token` |
+| `AC-07`, `EC-03`, `EC-08`, `EC-15` | `test_ac07_ec03_ec08_ec15_ui_stage_and_two_stage_publish_redline` | `POST /api/stage` 驗 `>10` 圖/`>2200` 字/`>30` tags 回 `422`、`login_required` 轉 `PAUSED_AUTH_REQUIRED`；`POST /api/publish` 缺 Token 或 `confirmed` 非布林 `True`（`false`/`"true"`/`1`）拒斥且不呼 handler；合法雙確認執行一次 |
+| `AC-06`, `EC-14` | `test_ac06_ec14_ui_screenshots_guard_and_serve` | `/api/screenshots/{file}` 合法 PNG 回 `200`；阻擋穿越/symlink/隱藏檔/不支援副檔名/缺檔 |
+| `AC-08`, `EC-06`, `EC-12`, `EC-16` | `test_ac08_ec06_ec12_ec16_agy_daemon_ui_lifecycle_and_default_up_isolation` | 隔離 `tmp_path` + 隨機埠驗證 `UI_HOST=0.0.0.0` 拒斥、`up ui` / 冪等二次 `up ui` / `status` 顯示 `ui` 與 `0600` token / `down ui` / 冪等二次 `down ui` 清理 PID 與 token；預設 `up` 不含 `ui` 與 `chrome` |
+
+---
+
+## 歷史附錄：`v0.6.2` 離線確定性測試計畫與追溯矩陣
 
 ### 確定性閘門門檻（`gates.yml` 維持不變）
 - **全域行覆蓋率**：`>= 80%`（由 `tools/run_stage3b.py` R1 透過 Python 3.12 `sys.monitoring` 收集）。

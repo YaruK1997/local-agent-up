@@ -51,11 +51,23 @@ cfg = load_config()
 controller = ChromeCDPController(cfg)
 approvals = PublishApprovalStore(ttl_seconds=900)
 schedule_store = ScheduleStore(cfg.scheduler.resolved_queue_file())
+_default_schedule_queue_path = schedule_store.queue_path
+
+
 def _resolve_publish_history_path() -> Path:
     resolver = getattr(cfg.social, "resolved_publish_history_file", None)
-    if callable(resolver):
-        return resolver()
-    return cfg.social.resolved_screenshots_dir().parent / "publish_history.json"
+    configured = (
+        resolver()
+        if callable(resolver)
+        else (cfg.social.resolved_screenshots_dir().parent / "publish_history.json")
+    )
+    if (
+        getattr(cfg.social, "publish_history_file", None)
+        == "./.runtime/publish_history.json"
+        and schedule_store.queue_path.resolve() != _default_schedule_queue_path.resolve()
+    ):
+        return schedule_store.queue_path.parent / "publish_history.json"
+    return configured
 
 
 publish_history_file = _resolve_publish_history_path()

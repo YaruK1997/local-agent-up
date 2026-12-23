@@ -3,7 +3,7 @@
   "execution_mode": "FULL_AUTO",
   "goal_command_active": true,
   "current_stage": "STAGE_1",
-  "updated_at": "2026-12-23T07:48:03+00:00",
+  "updated_at": "2026-12-23T07:56:55+00:00",
   "human_gates": {
     "stage1_spec_dag_approved": false,
     "stage2_impl_review_approved": false
@@ -28,9 +28,13 @@
     "merge_fixer_dispatches": 0
   },
   "stage3b_counters": {
-    "total_repair_loops": 0,
+    "total_repair_loops": 1,
     "spec_defect_count": 0,
-    "defect_retries": {},
+    "defect_retries": {
+      "DEF-3B-20261223-007": 1,
+      "DEF-3B-20261223-008": 1,
+      "DEF-3B-20261223-009": 1
+    },
     "escalated_defects": []
   },
   "stage4_counters": {
