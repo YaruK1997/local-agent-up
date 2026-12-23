@@ -1,4 +1,43 @@
-# 階段 3A 測試計畫 (`docs/03_test_plan.md`, `v0.6.1`)
+# 階段 3A 測試計畫 (`docs/03_test_plan.md`, `v0.6.2`)
+
+## 0. `v0.6.2` 離線確定性測試計畫與追溯矩陣
+
+### 確定性閘門門檻（`gates.yml` 維持不變）
+- **全域行覆蓋率**：`>= 80%`（由 `tools/run_stage3b.py` R1 透過 Python 3.12 `sys.monitoring` 收集）。
+- **核心模組覆蓋率**：`>= 90%`（`src/social/`、`src/scheduler/`、`src/browser/guards.py`；特別確保 `src/social/draft_builder.py` `>= 92%`）。
+- **邊界條件對應率**：`EC-01` ~ `EC-16` `100%`（16/16 全部明確標註於 `tests/test_v062_draft_and_ja_nav.py` 之函式名稱與 docstring）。
+- **R3 雙跑防抖與乾淨隔離**：所有測試 100% 隔離於 `tmp_path`（`0` 真實 Chrome、`0` 網路、絕不碰觸 `./media_inbox/乙醚/`、`./chrome-profile/` 或 `./.runtime/`），連續雙跑 `0` Flaky。
+
+### `v0.6.2` 需求、邊界條件與 Gate 2 回歸追溯矩陣 (`AC-01`..`AC-08`, `EC-01`..`EC-16`, `IMP-01`..`MIN-02`)
+
+| 需求 / 邊界 / 回歸 ID | 測試函式 (`tests/test_v062_draft_and_ja_nav.py`) | 驗證重點 |
+| :--- | :--- | :--- |
+| `AC-01`, `EC-13` | `test_ec13_ja_create_selectors_exact_order_and_preserved_labels` | `JA_CREATE_SELECTORS` 精確 4 條且可點擊容器優先於裸 `svg`、禁用 `button:has-text("投稿")` / `aria-label*="投稿"`、保留 `CREATE_LABELS` (`"作成"`) 與 `POST_SUBMENU_LABELS` (`"投稿"`)、`_submenu_post_selectors` 限定選單內 |
+| `AC-01`, `AC-02`, `EC-08`, `EC-13` | `test_ec08_ec13_check_session_ja_authenticated_repost_login_and_challenge` | 精確 `svg[aria-label="投稿"]` -> `authenticated`；僅含「再投稿」/「投稿をシェア」+ JA 登入 CTA (`ログイン`+`登録する`) -> `login_required`（無 CTA -> `unknown_state`）；`/challenge/` 與 `/two_factor/` -> `human_verification_required` |
+| `AC-01`, `EC-13` | `test_ec13_stage_post_ja_create_modal_dual_branch_direct_and_submenu` | `stage_post()` Create Modal 雙分支：直開 `div[role="dialog"]` 與開 `[role="menu"]` 子選單精確 `"投稿"`（不重擊側欄 `nav` 或動態牆「再投稿」） |
+| `AC-02`, `EC-08` | `test_ec08_search_accounts_ja_search_nav_and_login_required_pause` | `search_accounts()` 使用 `JA_SEARCH_NAV_SELECTORS` (`svg[aria-label="検索"]`)；`login_required` 立即暫停不開啟搜尋列 |
+| `AC-04`, `EC-01` | `test_ec01_missing_coser_handle_returns_needs_input_with_placeholder` | 缺 `coser_handle` 回 `status="needs_input"`、`missing_fields=["coser_handle"]`、`@<TODO_COSER_HANDLE>`，不拋 `GuardError` |
+| `AC-04`, `EC-02` | `test_ec02_known_handles_missing_and_hit_only_suggests` | `known_handles_path=None` / 缺檔回空候選不阻斷；命中僅填 `suggested_coser_handle`、`coser_handle=None`、`needs_confirm=True`、`ready_to_stage=False` |
+| `AC-07`, `EC-03` | `test_ec03_carousel_over_limit_marks_not_ready_and_dry_run_rejects` | `>10` 張標記 `exceeds_carousel_limit=True`、`ready_to_stage=False`；`dry_run=True` 回 `status="error"`、零寫檔、零 `confirm_token` |
+| `AC-07`, `EC-04` | `test_ec04_hashtag_and_caption_limits_invalid_and_dry_run_rejects` | `>30` hashtags / `>2200` 字 / 未解大括號回 `status="invalid"` + `validation_errors`（不外洩 `GuardError`）；`dry_run=True` 回 `status="error"` 零寫檔 |
+| `AC-05`, `EC-05` | `test_ec05_slug_sanitization_batch_id_and_symlink_escape_rejection` | `"coser/1" -> "coser__1"`；阻擋非法 `explicit_slug` / `batch_id`（`/`, `..`, `\`, 控制字元, 空段）；拒絕逃逸、懸空與目錄內 symlink target |
+| `AC-06`, `AC-07`, `EC-06` | `test_ec06_unknown_template_id_rejected_without_creating_draft_files` | 未知 `template_id` 在 `draft_builder` 拋 `GuardError`，於 MCP 工具回 `status="error"` 且零寫檔 |
+| `AC-04`, `EC-09` | `test_ec09_missing_exif_and_unmatched_date_produce_todo_placeholders` | 缺 EXIF 或無對應場次列出缺漏欄位並填入 `<TODO_*>` / `#<TODO_EVENT_CODE>`，零殘留 `{...}` |
+| `AC-06`, `EC-10` | `test_ec10_corrupt_image_records_warning_without_blocking_other_batches` | 損毀圖片或 EXIF 例外僅記 `warnings`（含混拍直橫告警、非圖檔略過），不阻塞其餘批次 |
+| `AC-05`, `EC-11` | `test_ec11_save_draft_bundle_atomic_overwrite_and_tmp_cleanup` | 重複 `save_draft_bundle()` 原子覆寫零 `.tmp` 殘留；寫入失敗（`os.replace` 例外）自動清除 `.tmp` |
+| `AC-05`, `EC-13` | `test_ec13_strip_confirm_tokens_recursive_and_render_markdown` | `_strip_confirm_tokens()` 遞迴剝除 `dict`/`list`/`tuple` 內 `confirm_token`；`render_draft_markdown()` 完整呈現所有區段 |
+| `AC-05`, `AC-06`, `EC-14` | `test_ec14_draft_bundle_0600_and_mcp_10_tool_budget` | 草稿目錄 `0o700`、`.json`/`.md` 嚴格 `0o600`；MCP 工具數 `== 10` 且單描述 `<= 320` 字 |
+| `AC-03`, `EC-15`, `MIN-02` | `test_ec15_batch_meta_validation_inheritance_and_carousel_exclusion` | 雙層繼承（`extra_hashtags` 整欄取代）、未知欄/`>65536B`/壞 YAML/非 UTF-8/非 dict/`bool`/`NaN`/`inf`/`<=0`/單獨 `schedule_start` 或 `interval`/開頭 `@`/非法日期 (`Feb 30`)/逃逸與懸空 symlink 全數拋 `GuardError`；`batch_meta.yaml` 不計入輪播上限（含 `.yaml` 擴充副檔名情境）；巢狀 `_resolve_inbox_dir` |
+| `AC-04`, `EC-16` | `test_ec16_conflict_detection_month_aliases_and_no_chrome_offline` | EXIF 與顯式/meta 衝突採顯式值、`warnings`、`ready_to_stage=False`；等價月份別名 (`Jun`/`June`, `Jul`/`July`, `Sep`/`Sept.`, `Dec`/`Dec.`) 與場次大小寫不誤報；`auto_search_ig=False` `0` Chrome |
+| `AC-06`, `EC-07`, `EC-12` | `test_ec07_ec12_social_inspect_media_offline_readonly_and_auto_search_ig` | 重複唯讀預覽零寫檔、零 Chrome；單檔預覽模式；`auto_search_ig=True` 離線回 `cdp_unreachable`、連線時限 Top-5 不盲選、`login_required` 或例外立即停止後續批次 |
+| `IMP-01` | `test_imp01_staggered_schedule_group_inheritance_and_split` | 父層 `interval=24`、子 1 覆寫 `12`、子 2 繼承 `24` -> 嚴格錯開 `T+0, T+12, T+36`；不同 `schedule_start` 分組計算；單獨傳入參數回錯誤 |
+| `IMP-02` | `test_imp02_inspect_nested_batch_ignores_poisoned_toplevel_dir` | `social_inspect_media(path="coser/1", include_draft_preview=True)` 保留 `batch_id="coser/1"` 並忽略頂層有毒 `1/batch_meta.yaml` |
+| `AC-07`, `EC-07`, `EC-13`, `EC-14`, `NB-01` | `test_ec07_ec13_ec14_nb01_social_stage_post_dry_run_behavior` | `dry_run=True` 離線存 `0o600` 草稿零 `confirm_token`；省略 `schedule_mode` 尊重 `batch_meta.yaml` `"ig_native"`；`collaborator=""` 停用協作者；拒未知 `template_vars`/非法參數/超長 `caption`；多 `photo_tag_handles` 與 live-only 參數發 warning |
+| `AC-08` | `test_v062_example_config_agent_instructions_and_nested_discovery` | `config/known_handles.yaml.example` 有效 YAML 且無個資；`LOCAL_SYSTEM_INSTRUCTIONS` 含 `social_browser`/`social_inspect_media`/`inbox_search:`/`dry_run`；預設 `known_handles_path` 為 `None`；2 層目錄 `has_batch_meta` 正確 |
+
+---
+
+## 歷史附錄：`v0.6.1` 測試計畫 (`docs/03_test_plan.md`, `v0.6.1`)
 
 ## 1. 確定性閘門門檻（`gates.yml` 維持不變）
 - **全域行覆蓋率**：`>= 80%`（由 `tools/run_stage3b.py` R1 透過 Python 3.12 `sys.monitoring` 收集寫入 `.scratch/coverage.json`）。
@@ -41,6 +80,7 @@
 
 | 測試檔案 | 目標模組 / 標的 | 狀態 |
 | :--- | :--- | :--- |
+| `tests/test_v062_draft_and_ja_nav.py` | `src/social/draft_builder.py`, `src/platforms/instagram.py`, `src/mcp_social_server.py`, `src/social/inbox_discovery.py`, `src/agent_core.py`, `src/config.py`, `config/known_handles.yaml.example` | `v0.6.2` 新增（`EC-01`..`EC-16`, `AC-01`..`AC-08`, `IMP-01`, `IMP-02`, `NB-01`, `MIN-02`） |
 | `tests/test_native_daemon_cli.py` | `scripts/setup_mac.sh`, `scripts/install_global.sh`, `scripts/agy-daemon`, `scripts/agy-local`, `scripts/start_chrome.sh`, `src/config.py`, `src/browser/cdp_controller.py`, `src/scheduler/store.py`, 5 份文件 | `v0.6.1` 已更新（`EC-01`..`EC-14`, `AC-01`..`AC-04`, `AC-07`..`AC-09`, `NFR-01`..`NFR-02`） |
 | `tests/test_guards_and_bridge.py` | `src/browser/guards.py`, `src/gemini_bridge.py`, `src/mcp_social_server.py` | `v0.6.1` 已擴充（`EC-06`, `EC-14`, `EC-15`, `EC-16`, `AC-05`, `AC-06`） |
 | `tests/test_v06_exif_inbox_autotag.py` | `src/social/exif_reader.py`, `src/social/inbox_discovery.py`, `src/social/template_engine.py`, `src/social/verifier.py`, `src/platforms/instagram.py`, `src/scheduler/`, `src/mcp_social_server.py` | `v0.6.0` 既有回歸 |
