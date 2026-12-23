@@ -8,6 +8,10 @@
 
 | 版本 | 規劃主題 | 狀態 | 備註 / 恢復點 |
 | :--- | :--- | :--- | :--- |
+| **`v0.8.0`** | **Gemma 4 E4B 視覺輔助選圖、首圖排序與角色／作品 `extra_hashtags` 建議** | `ROADMAP` | 本機視覺模型唯讀分析 `./media_inbox/` 圖片，於草稿輸出建議首圖排序與候選 `extra_hashtags`（不直接覆寫、須人工確認） |
+| **`v0.7.0`** | **本機輕量審閱 Web UI（`127.0.0.1:8095`）暨 SHA-256 防重發歷史帳本** | `ROADMAP` | 沿用 FastAPI/uvicorn 新增 `./scripts/agy-daemon up ui` 按需面板（隨機 Token + Origin 防護 + 嚴守 `confirm_token`）；**不動原始照片**，以 `.runtime/publish_history.json`（`0600` + `flock` + SHA-256）標記／跳過已發批次並追蹤任務狀態 |
+| **`v0.6.3`** | **維運穩定度強化：Chrome 孤兒 PID 自癒、IG UI Selector 健康巡檢與 2027 場次日曆** | `ROADMAP` | 自動同步／清理脫鉤的專用 `chrome-profile` 孤兒 PID（解決 `chrome.pid` 遺失誤判 `STOPPED`）、唯讀巡檢 EN/ZH-TW/JA 側欄與 Modal selector 漂移告警、補齊 2027 台灣場次日曆（FF/CWT/PF/CCF） |
+| **`v0.6.2`** | **IG 日文新版側欄相容修復（`svg[aria-label="投稿"]`）、離線貼文草稿自動生成（`draft`）與多批次預覽** | **`PLANNED`（下一目標）** | 修復實機確認之 `check_session` / `inbox_search` `unknown_state` 阻斷（JA IG 側欄改為 `svg[aria-label="投稿"]`）；新增雙層 `batch_meta.yaml` 三層優先序與共用草稿引擎 `src/social/draft_builder.py`、唯讀預覽（`social_inspect_media` 含選填 `auto_search_ig=False`）、`social_stage_post(dry_run=True)` `.runtime/drafts/` 落盤（`0600`、維持 `10 <= 10` 工具），補 `config/known_handles.yaml.example` 與同步 `src/agent_core.py` |
 | **`v0.6.1`** | **取消全域安裝收斂專案邊界、`gemini_bridge` MCP ServerName 防呆與 `social_inspect_media` 權限白名單修復** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（最終 commit/push 依規範暫緩待人類檢閱；`0` 全域寫入、5 allow 含 `social_inspect_media` / 5 ask、`<mcp_servers>` 截斷保留與雙路徑 `ServerName="social_browser"` 正規化、Stage 3B/4 Exit `0`、3x `8080/8090` `200 OK` 與 3x 10 工具 MCP stdio 實測通過） |
 | **`v0.6.0`** | **EXIF/媒體檢視 MCP 工具（`social_inspect_media`）、`media_inbox` 子目錄找 Coser、孫目錄多批次佇列暨照片自動標記** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（`cp/CP-5-20261217_130745`；新增第 10 工具 `social_inspect_media` 含 GPS 脫敏、子目錄 IG 搜尋找 Coser、孫目錄多批次佇列、預設照片自動標記與 10 張輪播檢核） |
 | **`v0.5.0`** | **回歸本機原生 Metal 與 `agy-daemon` PID 脫鉤控制面** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（`cp/CP-5-20261217_093004`；移除根目錄 Docker 檔案、釋放 ~10.4GB、驗證 3x Metal Healthcheck 與 3x 本機 venv 9 工具 MCP 交握） |
@@ -17,9 +21,177 @@
 | **`v0.2.0`** | IG 排程發文、Hashtag 正規化與內文 `@` 標註 | `COMPLETED` | 已通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（`cp/CP-5-20261216_012442`） |
 
 ```text
-  [v0.2.0] ──► [v0.3.0] ──► [v0.4.0 (Docker)] ──► [v0.5.0] ──► [v0.6.0 COMPLETED] ──► [v0.6.1 COMPLETED]
+  [v0.6.1 COMPLETED] ──► [v0.6.2 PLANNED] ──► [v0.6.3 ROADMAP] ──► [v0.7.0 ROADMAP] ──► [v0.8.0 ROADMAP]
+   專案自包含+ServerName  JA側欄+離線草稿     PID自癒+巡檢+2027    Web UI(:8095)+防重發  Gemma4視覺選圖/標籤
    排程/9工具   範本/EXIF     容器化(封存)         原生Metal    EXIF MCP+自動標記      取消全域安裝+專案自包含+權限白名單
 ```
+
+---
+
+## `[v0.8.0]` Gemma 4 E4B 視覺輔助選圖、首圖排序與角色／作品 Hashtags 建議規劃（Roadmap）
+
+> 定位：承接 `v0.7.0` 審閱面板，以本機 Metal Gemma 4 E4B 視覺推論加速選圖與標籤建議；所有建議皆標示 `needs_confirm=true`，**絕不未經確認寫入最終貼文或自動發佈**。
+
+- **核心範圍（暫定，啟動 Stage 1 前再以 `/grill-me` 細化）**：
+  - 批次圖片視覺品質／構圖／清晰度評分與輪播首圖推薦排序（保留原始檔名與原檔不動）。
+  - 角色／作品／場景視覺辨識，產生候選 `extra_hashtags`（總標籤數仍嚴守 `<= 30` 與 `<= 2200` 字上限），併入草稿與 Web UI 供一鍵勾選套用。
+  - **工具預算**：維持 `10 <= 10` MCP 工具（擴充草稿引擎或由本機審閱 Web UI 呼叫 `llama-server`）。
+  - **隱私紅線**：全程 `127.0.0.1` 本機 Metal 推論，零雲端上傳圖片。
+
+---
+
+## `[v0.7.0]` 本機輕量審閱 Web UI（`127.0.0.1:8095`）暨 SHA-256 防重發歷史帳本規劃（Roadmap）
+
+> `/grill-me`（2026-12-23）已鎖定架構、防重發策略與本機資安邊界；暫緩 Threads 多平台擴充。
+
+- **架構與操作體驗**：
+  - 沿用現有 FastAPI / uvicorn（無重型前端依賴），獨立綁定 **`127.0.0.1:8095`**，透過 **`./scripts/agy-daemon up ui`** 按需啟動、`down` 一併優雅釋放（不影響預設 `up` 零彈窗原則）。
+  - 視覺化檢視 `./media_inbox/` 各批次縮圖輪播（含 `carousel_aspect_warning`）、EXIF 與場次比對結果、直接編修 `coser_handle` / `extra_hashtags` / `collaborator` / `photo_tag_scope` / `schedule_at`（回寫 `batch_meta.yaml` 或 `.runtime/drafts/`）。
+  - 整合 `schedule_queue.json` 與 `publish_history.json` 任務狀態追蹤（`DRAFT` / `PENDING_APPROVAL` / `SCHEDULED` / `PUBLISHED` / `PAUSED_AUTH_REQUIRED`）。
+- **防重發歷史帳本（不動原始照片）**：
+  - **絕不搬移或刪除 `./media_inbox/` 內任何原始照片**。
+  - 貼文進入 `PUBLISHED` 或 `ig_native` 排程確認後，以 `fcntl.flock` + `umask 077`（`0600`）寫入 `.runtime/publish_history.json`，記錄每批圖片之 SHA-256 集合指紋、`batch_id`、時間戳、帳號與狀態；後續掃描自動標記 `already_posted` 並預設跳過（仍支援顯式覆寫重新產草稿）。
+- **本機資安防線**：
+  - 強制綁定 `127.0.0.1:8095` + 每次啟動產生隨機 Session Token（`.runtime/ui.token`，`0600`）+ 嚴格 `Host` / `Origin` CSRF 檢核；所有縮圖讀取經 `MediaGuard` 防路徑穿越。
+  - **嚴守兩階段紅線**：Web UI 僅將確認後的草稿送入 `social_stage_post` 顯示預覽截圖與單次 `confirm_token`，須再次點擊「確認排程／發佈」才呼叫 `social_publish_staged(confirm_token)`。
+
+---
+
+## `[v0.6.3]` 維運穩定度強化：Chrome 孤兒 PID 自癒、IG UI Selector 健康巡檢與 2027 場次日曆規劃（Roadmap）
+
+> `/grill-me`（2026-12-23）排定緊接於 `v0.6.2` 之後、`v0.7.0` 之前執行，優先把日常維運穩定度打牢。
+
+- **Chrome 孤兒 PID 自動偵測自癒 (`scripts/agy-daemon`, `scripts/start_chrome.sh`)**：
+  - 解決 `chrome.pid` 遺失或 Chrome 自動重啟（如 `2026-12-22` 實測 PID `1109 → 32185`）導致 `./scripts/agy-daemon status` 誤顯示 `STOPPED` 問題。
+  - `status` 與 `up social` 偵測 `9222` 已回應且行程符合 `--user-data-dir=<REPO_ROOT>/chrome-profile`（`ps -ww` + macOS `/private/*` 比對，絕不碰個人 Chrome）時，自動同步寫回 `.runtime/chrome.pid` 並回報 `RECOVERED_PID`；啟動前若遇指向不存在 PID 的 `Singleton*` 殘留鎖檔則安全清理。
+- **IG UI Selector 唯讀健康巡檢 (`scripts/agy-daemon check-ui` / `src/platforms/instagram.py`)**：
+  - 唯讀偵測目前可見 Chrome 內 IG Web 語系（EN / ZH-TW / JA）之關鍵側欄與導覽 selector（建立／搜尋／首頁／登入態），輸出 JSON 健檢報告與缺漏警告（**0 寫入、0 點擊發文**），避免 IG 前端改版直到發文當下才發現 `unknown_state`。
+- **2027 台灣場次日曆擴充 (`config/events_calendar.yaml`)**：
+  - 補齊 2027 全年台灣主要同人／Cosplay 場次（FF / CWT / CWT-T / CWT-K / PF / CCF），維持既定 YAML schema 與日期防錯驗證，同步涵蓋離線測試。
+
+---
+
+## `[v0.6.2]` IG 日文新版側欄相容修復（`svg[aria-label="投稿"]`）、離線貼文草稿自動生成與多批次預覽規劃（Planned — Next Target）
+
+本節為 `local-agent-up` **`v0.6.2`** 規劃基準：針對 `2026-12-22` 實機檢測 `./media_inbox/乙醚/{1,2,3}` 自動生成草稿能力時實證之三大缺口——(1) **已登入 IG 日文版側欄建立按鈕為 `svg[aria-label="投稿"]`（`CREATE_LABELS` 僅列 `作成/新規投稿/新しい投稿`），導致 `check_session()`、`social_read(target="inbox_search:乙醚")` 與 `social_stage_post()` 全面卡死在 `unknown_state`**、(2) **缺乏免開 Chrome 的獨立貼文草稿生成／落盤能力**（`render_template()` 目前綁死於需開 Chrome 且必填 `coser_handle` 的 `social_stage_post` 內，缺欄位即拋 `GuardError`）、(3) **`config/known_handles.yaml` 尚未建立且 `src/agent_core.py` 系統提示詞仍停在舊版**——規劃於**嚴守 `10 <= 10` MCP 工具預算**與唯讀／寫入權限邊界下補齊端到端自動草稿生成流水線。
+
+### 1. 實機現況 vs `[v0.6.2]` 目標流程 (ASCII)
+
+```text
+[現況 — 2026-12-22 實測]
+  ./media_inbox/乙醚/{1,2,3} (各 3 張 SONY ILCE-7M4)
+    ├─ ✅ social_inspect_media (離線) -> 成功辨識 CWT74 Day1 (2026 Dec. 12), GPS 已脫敏
+    ├─ ❌ social_read(target="session")          -> unknown_state (JA 側欄是 svg[aria-label="投稿"])
+    ├─ ❌ social_read(target="inbox_search:乙醚") -> unknown_state, 0 位候選
+    ├─ ❌ known_handles.yaml                     -> 未建立 (known_handles_path: null)
+    └─ ❌ 獨立草稿工具 / dry_run                  -> 不存在 (缺 coser_handle 就拋 GuardError)
+
+[目標 — v0.6.2 離線草稿 + JA 側欄修復]
+  social_inspect_media(..., template_id="ig_cosplay_event_v1", include_draft_preview=True)
+    ├─ [唯讀・0 Chrome・permissions.allow]
+    │    ├─ 自動代入 EXIF + events_calendar.yaml (5/6 必填欄就緒)
+    │    ├─ 優先查 config/known_handles.yaml (命中則 6/6 就緒，ready_to_stage=true)
+    │    └─ 缺 coser_handle -> 產出含 @<TODO_COSER_HANDLE> 標記的草稿 + missing_fields 清單
+    ▼
+  social_read(target="session" | "inbox_search:<子目錄>")
+    └─ 修復 svg[aria-label="投稿"] 精確側欄偵測 (避免誤撞 "再投稿" / "投稿をシェア") -> 取得 Top-5 候選
+    ▼
+  social_stage_post(..., dry_run=True)  [permissions.ask・0 Chrome・不發 confirm_token]
+    └─ 完整驗證並寫入 .runtime/drafts/<batch_id>.{json,md} (0600，供人工審閱後再正式 stage)
+```
+
+### 2. `/grill-me` 已確認之自動化抓取傳入參數規格契約（2026-12-23 定案）
+
+#### (A) 三層覆蓋優先序與雙層 `batch_meta.yaml` 繼承
+
+```text
+  [Layer 1 最高] MCP / CLI 顯式傳入參數
+       ▲  (覆蓋)
+  [Layer 2 中間] 目錄內選填 batch_meta.yaml（單檔 <= 64KB，yaml.safe_load，防 .. / symlink 逃逸）
+       │          ├─ <grandchild>/batch_meta.yaml  (批次專屬，逐欄覆蓋父層)
+       │          └─ <subdir>/batch_meta.yaml      (共用層，如 coser_handle / collaborator / schedule_start)
+       ▲  (補齊)
+  [Layer 3 自動] EXIF DateTimeOriginal ➔ config/events_calendar.yaml
+                  ➔ config/known_handles.yaml (僅作 suggested_coser_handle，不自動定案)
+                  ➔ 範本預設 (collaborator="yaru_tsukumo", aspect_ratio="original", schedule_mode="ig_native")
+```
+
+#### (B) `batch_meta.yaml` 允許欄位白名單（未知欄位立即拋 `GuardError`）
+
+| 欄位 | 型別 / 預設 | 說明與驗證 |
+| :--- | :--- | :--- |
+| `template_id` | `str`（預設 `"ig_cosplay_event_v1"`） | 須存在於 `templates/`，否則拋 `GuardError` |
+| `coser_handle` | `str \| null` | 不含 `@`，須符合 `^[A-Za-z0-9._]{1,30}$`（禁 `..`/結尾 `.`） |
+| `year` / `month_abbr` / `day` | `int` / `str` / `int` | 選填覆蓋；若與 EXIF 不一致則採顯式值並附 `warnings` + `ready_to_stage=false` |
+| `event_code` / `day_num` | `str` / `int` | 場次覆蓋（如 `"CWT74"` / `1`）；衝突處理同上 |
+| `extra_hashtags` | `list[str]`（預設 `[]`） | 逐欄覆蓋父層；合併後總數 `<= 30` 且總字數 `<= 2200` |
+| `collaborator` | `str \| null` | 預設 `"yaru_tsukumo"`；設 `""` 或 `null` 可關閉 |
+| `photo_tag_handle` | `str \| null` | 未指定時預設對齊 `coser_handle`；顯式 `""`/`null` 可停用 |
+| `photo_tag_scope` | `"first" \| "all"` | 預設 `"first"` |
+| `aspect_ratio` | `"original" \| "1:1" \| "4:5" \| "16:9"` | 預設 `"original"` |
+| `schedule_mode` | `"ig_native" \| "local_queue"` | 預設 `"ig_native"` |
+| `schedule_at` | ISO-8601 `str \| null` | 預設 `null`（待確認）；優先於自動錯開計算 |
+| `schedule_start` | ISO-8601 `str \| null` | 僅與 `schedule_interval_hours` 併用時，對同 `<subdir>` 多批依字典序自動錯開計算建議 `schedule_at` |
+| `schedule_interval_hours` | `int \| float \| null` | 須 `> 0`（如 `24`）；單獨傳入或 `<= 0` 拋 `GuardError` |
+
+> 註：`batch_meta.yaml` **不計入**輪播圖影張數（`1..10`）亦不會被當作上傳素材；若 `batch_meta.yaml` 指向 `media_inbox/` 以外或為逃逸 symlink，一律拋 `GuardError`。
+
+#### (C) MCP 工具傳入參數介面（嚴守 `10 <= 10` 工具 / 單描述 `<= 320` 字）
+
+- **`social_inspect_media`**（`permissions.allow`，維持預設 **100% 離線・0 Chrome**）：
+  - 既有：`path: str | None = None`、`include_camera_exif: bool = True`
+  - 新增選填：`include_draft_preview: bool = False`、`template_id: str | None = None`、`auto_search_ig: bool = False`（僅設 `true` 且缺 `coser_handle` 與未命中 `known_handles.yaml` 時，才連既有 `127.0.0.1:9222` 抓 Top-5 候選；絕不自動彈出 Chrome，遇 `login_required`/2FA 暫停回報）、`schedule_start: str | None = None`、`schedule_interval_hours: float | None = None`。
+  - 註：若 `coser_handle` 僅由 `known_handles.yaml` 命中，回填 `suggested_coser_handle` 並保持草稿為 `@<TODO_COSER_HANDLE>` + `needs_confirm=true` + `ready_to_stage=false`。
+- **`social_stage_post`**（`permissions.ask`）：
+  - 新增選填：`dry_run: bool = False`（為 `true` 時免開 Chrome、免上傳、不發 `confirm_token`，依三層優先序驗證並寫入 `.runtime/drafts/<slug>.{json,md}` mode `0600`，回傳 `status="draft_saved"`）。
+
+### 3. 功能需求 (`FR-01` ~ `FR-05`)
+
+- **`FR-01` IG 日文新版側欄相容修復 (`src/platforms/instagram.py`)**：
+  - `check_session()` 新增**精確限定**之側欄建立圖示選擇器 `svg[aria-label="投稿"]`（及 `a[aria-label="投稿"]` / `[role="link"][aria-label="投稿"]`；**嚴禁使用寬鬆 `button:has-text("投稿")`**，防止誤中動態牆的「再投稿」或「…の投稿をシェア」）。
+  - 保留既有 EN / ZH-TW / JA `CREATE_LABELS` 作為回退；針對點擊 `svg[aria-label="投稿"]` 後可能直接開啟 Create Modal 或展開子選單（「投稿」/「Live」）兩種 DOM 行為皆做確定性判斷。
+  - 針對實機 JA 側欄確認 `svg[aria-label="検索"]` 可正常觸發 `search_accounts()` 並回傳候選清單（遇 `login_required`/2FA 仍維持立即暫停）。
+- **`FR-02` 獨立離線草稿引擎與 `batch_meta.yaml` 載入器 (`src/social/draft_builder.py`)**：
+  - 新增 `load_batch_meta(subdir, grandchild, inbox_root)`：載入雙層 `<subdir>/batch_meta.yaml` ＋ `<grandchild>/batch_meta.yaml`（`<= 64KB`、`yaml.safe_load`、白名單校驗、未知欄位／非法格式／路徑穿越／逃逸 symlink 立即拋 `GuardError`；`batch_meta.yaml` 不計入輪播媒體上限）。
+  - 新增 `build_batch_draft(...)`：套用「MCP/CLI 顯式參數 ＞ `batch_meta.yaml` ＞ 自動抓取（EXIF / `events_calendar.yaml` / `known_handles.yaml` / 範本預設）」三層優先序。若 `known_handles.yaml` 命中僅列為 `suggested_coser_handle`（`needs_confirm=true`、`ready_to_stage=false`）；若 `batch_meta.yaml` 與 EXIF 日期／場次衝突則採顯式值並寫入 `warnings` + `ready_to_stage=false`；若同時提供 `schedule_start` + `schedule_interval_hours`（`> 0`）則依批次字典序計算建議 `schedule_at`（否則維持 `null`、`schedule_mode="ig_native"`）。
+  - 若缺漏必填欄位（例如 `coser_handle`），回傳 `status="needs_input"`、`missing_fields`、`draft_caption`（以 `<TODO_COSER_HANDLE>` 清楚標記待補位）與 `carousel_aspect_warning`，**不拋出 `GuardError`**。
+  - 提供 `save_draft_bundle(draft, drafts_dir)`：於 `.runtime/drafts/` 以 `umask 077`（`0600`）原子寫入 `<slug>.json` 與 `<slug>.md`（阻擋 `..` 與 symlink 逃逸），絕不產生 `confirm_token`。
+- **`FR-03` MCP 工具零增量整合 (`src/mcp_social_server.py`)**：
+  - 嚴格維持 **`10 <= 10` MCP 工具預算**與單工具描述 **`<= 320` 字元**（不新增第 11 個工具）：
+    - `social_inspect_media`（維持 `permissions.allow`，預設 100% 離線 `0` Chrome）：新增選填 `include_draft_preview: bool = False`、`template_id: str | None = None`、`auto_search_ig: bool = False`（僅 `true` 且缺 `coser_handle`＋未命中 `known_handles.yaml` 時才連既有 `9222` 抓 Top-5 候選，絕不自動彈窗）、`schedule_start: str | None = None`、`schedule_interval_hours: float | None = None`；不寫檔。
+    - `social_stage_post`（維持 `permissions.ask`）：新增選填 `dry_run: bool = False`；為 `true` 時免開 Chrome、免上傳、不註冊 `confirm_token`，直接呼叫 `draft_builder` 驗證並寫出 `.runtime/drafts/<batch_id>.{json,md}`（`0600`）回傳 `status="draft_saved"`。
+- **`FR-04` 常用 Coser 對照範本與 SDK 提示同步 (`config/known_handles.yaml.example`, `src/agent_core.py`)**：
+  - 新增 `config/known_handles.yaml.example` 示範格式（`handles:` 映射顯示名稱／別名／角色至 `@handle`），不追蹤個人實際名單進 Git。
+  - 更新 `src/agent_core.py` `LOCAL_SYSTEM_INSTRUCTIONS` 補齊 `social_inspect_media`、`inbox_search:`、`ServerName="social_browser"` 與「先草稿預覽 ➔ 人工確認 ➔ 暫存 `confirm_token`」流程。
+- **`FR-05` 文件與離線測試同步 (`README.md`, `.agents/skills/social-browser/SKILL.md`, `templates/ig_cosplay_event_post_prompt.md`, `tests/`)**：
+  - 補充離線草稿預覽與 `dry_run=True` 操作指令；新增 JA `svg[aria-label="投稿"]`（含不誤中「再投稿」/「投稿をシェア」負面測試）、`draft_builder` 缺欄標記、`0600` 落盤防逃逸、`10 <= 10` 工具預算與 `dry_run` 零 Chrome/零 `confirm_token` 測試。
+
+### 4. 七大類邊界條件 (`EC-01` ~ `EC-16`)
+
+1. **空值／缺失**：`EC-01` `coser_handle` 缺漏時 `build_batch_draft` 回 `status="needs_input"` 與 `missing_fields=["coser_handle"]`（不崩潰）；`EC-02` `config/known_handles.yaml` 不存在或 `known_handles_path: null` 時安全回傳空候選，不影響離線草稿生成。
+2. **極大值／溢位**：`EC-03` 單批 `> 10` 張圖時標記 `exceeds_carousel_limit=true` 與 `ready_to_stage=false`（`dry_run=True` 拒絕標示就緒）；`EC-04` `extra_hashtags` 合併後超過 `30` 個或總字數 `> 2200` 時明確回報驗證錯誤。
+3. **非法格式**：`EC-05` `batch_id` 或草稿檔名含 `..`/`/` 或 symlink 逃逸出 `.runtime/drafts/` 時拋 `GuardError`；`EC-06` 傳入未知 `template_id` 時回報明確錯誤不產生損毀檔案。
+4. **逾時／斷線**：`EC-07` Chrome CDP 未啟動時 `social_inspect_media(include_draft_preview=True)` 與 `social_stage_post(dry_run=True)` 仍 `100%` 離線成功（`0` Chrome 連線）；`EC-08` `check_session()` 在 JA IG 頁未見建立按鈕且見登入 CTA 時仍正確回 `login_required`，不誤判 `authenticated`。
+5. **資料遺失／損毀**：`EC-09` 圖片缺 EXIF 或場次日曆無對應時，草稿將 `year/month_abbr/day/event_code/day_num` 列入 `missing_fields` 並標註 `<TODO_*>`；`EC-10` 單批損毀圖片不阻塞其餘批次草稿生成。
+6. **併發／冪等**：`EC-11` 重複執行 `save_draft_bundle` 同一 `batch_id`採原子寫入覆蓋不殘留半成品；`EC-12` 多次 `include_draft_preview=True` 呼叫維持 100% 唯讀無磁碟副作用。
+7. **權限／風控**：`EC-13` `svg[aria-label="投稿"]` 精確選擇器絕不誤點動態牆「再投稿」或「投稿をシェア」，`dry_run=True` 與 `draft_preview` **絕不發出 `confirm_token`** 且絕不自動呼叫 `social_publish_staged`；`EC-14` `.runtime/drafts/*` 強制 `0600`（`umask 077`），MCP 工具數維持 `10 <= 10` 且單描述 `<= 320` 字；`EC-15` `batch_meta.yaml` 含未知欄位、超過 `64KB`、`schedule_interval_hours <= 0`／缺 `schedule_start`、或為指向 `media_inbox/` 外之 symlink 時立即拋 `GuardError`（且合法 `batch_meta.yaml` 不計入 `1..10` 張輪播媒體上限）；`EC-16` `batch_meta.yaml` 日期／場次與圖片 EXIF 衝突時，採顯式值並寫入 `warnings` + `ready_to_stage=false` 待人工確認，`auto_search_ig=False` 時 `0` Chrome 連線。
+
+### 5. 非功能需求 (`NFR-01` ~ `NFR-04`)
+
+- `NFR-01`：MCP 總工具數維持 `10 <= 10`，單工具描述 `<= 320` 字元；`social_inspect_media` 預設 `auto_search_ig=False` 維持 100% 離線唯讀。
+- `NFR-02`：Stage 5 實機對已登入 JA IG 執行 `social_read(target="session")` 回傳 `authenticated`、`social_read(target="inbox_search:乙醚")` 正常回傳候選或 `no_results`（非 `unknown_state`），並針對 `./media_inbox/乙醚/{1,2,3}` 產出 3 批離線草稿。
+- `NFR-03`：全專案行覆蓋率 `>= 80%`、核心模組 `>= 90%`、`EC` 16/16 `100%`、R3 雙跑 `0` Flaky。
+- `NFR-04`：Stage 4 資安掃描 `0` Secrets / `0` Critical-High-Medium、`0` 豁免。
+
+### 6. 建議階段 2 平行 Worktree DAG (`T-621` ~ `T-625`)
+
+| Task ID | Batch | Role | Allowed Paths (嚴格互斥) | 核心職責 |
+| :--- | :--- | :--- | :--- | :--- |
+| **`T-621`** | Batch 1 | `W3_CODER` | `src/platforms/instagram.py` | 修復 JA IG 側欄 `svg[aria-label="投稿"]` 精確選擇器（含直接開 Modal／展開子選單雙分支，不誤撞「再投稿」/「投稿をシェア」） |
+| **`T-622`** | Batch 1 | `W3_CODER` | `src/social/draft_builder.py`, `src/social/inbox_discovery.py`, `config/known_handles.yaml.example`, `src/agent_core.py` | 新增雙層 `batch_meta.yaml` 載入器（白名單/<=64KB/防逃逸/不計輪播上限）與離線草稿引擎（三層優先序、缺欄 `<TODO_*>`、`schedule_start`+`interval` 錯開、`0600` 原子落盤）、`known_handles.yaml.example` 與同步 `agent_core.py` 系統提示 |
+| **`T-623`** | Batch 2 | `W3_CODER` | `src/mcp_social_server.py`, `README.md`, `.agents/skills/social-browser/SKILL.md`, `templates/ig_cosplay_event_post_prompt.md` | 串接 `social_inspect_media(include_draft_preview, template_id, auto_search_ig, schedule_start, schedule_interval_hours)` 與 `social_stage_post(dry_run=True)`（維持 `10 <= 10` 工具 / `<= 320` 字）並同步文件 |
+| **`T-624`** | Gate 2 | `W4_REVIEWER_TESTER` | `docs/02_auto_review.md`, `.scratch/review/stage2_gate_result.json` | 乾淨上下文執行 `prepare-review --stage 2` 自動對齊審查（0 Critical / 0 Important ➔ `CP-2`） |
+| **`T-625`** | Stage 3A | `W4_REVIEWER_TESTER` | `tests/test_v062_draft_and_ja_nav.py`, `docs/03_test_plan.md` | 撰寫 JA 側欄精確比對、雙層 `batch_meta.yaml`、三層優先序、衝突 `warnings`、`schedule_start` 錯開、`auto_search_ig` 預設離線、`dry_run` 防逃逸與 `EC-01`~`EC-16` 離線測試套件 |
 
 ---
 
@@ -76,7 +248,7 @@
   - 更新所有文件指令由全域 `agy-daemon` / `~/.local-agent-up/media_inbox/` 改為專案內 `./scripts/agy-daemon`、`./scripts/agy-local` 與 `./media_inbox/`。
   - 更新 `tests/test_native_daemon_cli.py` 與 `tests/test_guards_and_bridge.py` 驗證專案自包含邊界、`permissions.allow` 必含 `mcp(social_browser/social_inspect_media)`、`<mcp_servers>` 截斷保留、`call_mcp_tool` `ServerName` 自動正規化、10 工具預算與個人 Chrome 隔離保護。
 
-### 3. 七大類邊界條件 (`EC-01` ~ `EC-14`)
+### 4. 七大類邊界條件 (`EC-01` ~ `EC-16`)
 
 1. **空值／缺失**：`EC-01` 未設定 `LOCAL_AGENT_HOME` 時自動解析為專案根目錄 `$REPO_ROOT`（絕不回退建立 `~/.local-agent-up/`）；`EC-02` `.runtime/` 或 `.runtime/schedule_queue.json` 缺失時自動初始化並強制 `0600`。
 2. **極大值／溢位**：`EC-03` 服務啟動逾時（`llama` 90s / `bridge`/`chrome` 15s / `scheduler` 10s）明確回非零碼與 `.runtime/logs/<svc>.log` 路徑；`EC-04` 截圖與日誌集中寫入 `<REPO_ROOT>/.runtime/` 且全數列於 `.gitignore` 不污染 Git。
