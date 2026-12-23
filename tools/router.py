@@ -53,6 +53,50 @@ TOKEN_BUDGET_REPO_MAP_MAX = 1500
 TOKEN_BUDGET_HANDOVER_SUMMARY_MAX = 300
 TOKEN_BUDGET_STAGE_DIGEST_MAX = 1000
 
+DEFAULT_REVIEW_DIFF_CONTEXT = 1
+REVIEW_DIFF_EXCLUDED_PREFIXES = ("docs/cache/", ".scratch/", ".runtime/")
+REVIEW_DIFF_EXCLUDED_NAMES = {
+    "package-lock.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "poetry.lock",
+    "uv.lock",
+    "Cargo.lock",
+}
+REVIEW_DIFF_EXCLUDED_SUFFIXES = (".min.js", ".min.css")
+
+
+def _is_excluded_generated_file(path: str) -> bool:
+    """判斷是否為自動產生之快取、lockfile 或 minified 產物，避免無謂消耗審查 diff token。"""
+    norm = path.strip().replace("\\", "/")
+    if norm.startswith("./"):
+        norm = norm[2:]
+    if any(norm.startswith(prefix) for prefix in REVIEW_DIFF_EXCLUDED_PREFIXES):
+        return True
+    name = norm.rsplit("/", 1)[-1]
+    if name in REVIEW_DIFF_EXCLUDED_NAMES:
+        return True
+    if any(norm.endswith(suffix) for suffix in REVIEW_DIFF_EXCLUDED_SUFFIXES):
+        return True
+    return False
+
+
+VALID_MODEL_TIERS = ("flash_lite", "flash", "inherit", "pro")
+ROLE_MODEL_TIERS: dict[str, str] = {
+    "W1_RESEARCHER": "flash",
+    "W2_ARCHITECT": "pro",
+    "W3_CODER": "inherit",
+    "W3_MERGE_FIXER": "inherit",
+    "W4_REVIEWER_TESTER": "pro",
+}
+
+
+def resolve_worker_model(worker_role: str, override: str | None = None) -> str:
+    """依 Worker 角色解析建議模型層級（可由 DAG `model_tier` 顯式覆寫）。"""
+    if isinstance(override, str) and override.strip() in VALID_MODEL_TIERS:
+        return override.strip()
+    return ROLE_MODEL_TIERS.get(str(worker_role or "").strip().upper(), "inherit")
+
 DEFAULT_MAX_ROLLBACKS_PER_CHECKPOINT = 2
 DEFAULT_MAX_TOTAL_ROLLBACKS = 4
 DEFAULT_MAX_TOTAL_INPUT_TOKENS = 200000
@@ -235,11 +279,13 @@ class WorkspacePaths:
     auto_halt_report_file: Path = field(init=False)
     gates_file: Path = field(init=False)
     review_request_file: Path = field(init=False)
+    roadmap_file: Path = field(init=False)
 
     repo_symbol_map_file: Path = field(init=False)
     cache_manifest_file: Path = field(init=False)
     spec_slices_file: Path = field(init=False)
     task_memo_file: Path = field(init=False)
+    current_version_plan_file: Path = field(init=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "docs_dir", self.root / "docs")
@@ -262,11 +308,13 @@ class WorkspacePaths:
         object.__setattr__(self, "auto_halt_report_file", self.docs_dir / "99_auto_halt_report.md")
         object.__setattr__(self, "gates_file", self.root / "gates.yml")
         object.__setattr__(self, "review_request_file", self.review_dir / "review_request.json")
+        object.__setattr__(self, "roadmap_file", self.docs_dir / "08_roadmap_and_plans.md")
 
         object.__setattr__(self, "repo_symbol_map_file", self.shared_cache_dir / "repo_symbol_map.json")
         object.__setattr__(self, "cache_manifest_file", self.local_cache_dir / "cache_manifest.json")
         object.__setattr__(self, "spec_slices_file", self.local_cache_dir / "spec_slices.json")
         object.__setattr__(self, "task_memo_file", self.local_cache_dir / "task_memo.json")
+        object.__setattr__(self, "current_version_plan_file", self.local_cache_dir / "current_version_plan.md")
 
     def ensure_dirs(self) -> None:
         """確保所有必要目錄皆已建立。"""
@@ -461,8 +509,47 @@ class CacheManager:
         return {
             "docs/01_spec.md": sha256_file(self.paths.spec_file),
             "docs/01_plan.md": sha256_file(self.paths.plan_file),
+            "docs/08_roadmap_and_plans.md": sha256_file(self.paths.roadmap_file),
             "gates.yml": sha256_file(self.paths.gates_file),
             "dev_head_tree": get_git_tree_hash(self.paths.root, "HEAD"),
+        }
+
+    def _build_current_version_plan_slice(self, roadmap_path: Path) -> dict[str, Any]:
+        """從長篇 `docs/08_roadmap_and_plans.md` 切出最頂端最新版本區塊寫入快取。"""
+        text = roadmap_path.read_text(encoding="utf-8")
+        source_bytes = len(text.encode("utf-8"))
+        lines = text.splitlines()
+        start_idx: int | None = None
+        for idx, line in enumerate(lines):
+            if re.match(r"^##\s+.*v\d+\.\d+\.\d+", line):
+                start_idx = idx
+                break
+
+        if start_idx is not None:
+            end_idx = len(lines)
+            for idx in range(start_idx + 1, len(lines)):
+                if re.match(r"^##\s+", lines[idx]):
+                    end_idx = idx
+                    break
+            section_lines = list(lines[start_idx:end_idx])
+            while section_lines and (not section_lines[-1].strip() or section_lines[-1].strip() == "---"):
+                section_lines.pop()
+            heading_line = lines[start_idx].strip()
+        else:
+            section_lines = list(lines[:120])
+            heading_line = lines[0].strip() if lines else ""
+
+        slice_text = "\n".join(section_lines).rstrip() + "\n"
+        self.paths.current_version_plan_file.parent.mkdir(parents=True, exist_ok=True)
+        self.paths.current_version_plan_file.write_text(slice_text, encoding="utf-8")
+        slice_bytes = len(slice_text.encode("utf-8"))
+        return {
+            "status": "VALID",
+            "file": ".scratch/cache/current_version_plan.md",
+            "heading": heading_line,
+            "source_bytes": source_bytes,
+            "slice_bytes": slice_bytes,
+            "slice_tokens": estimate_tokens(slice_text),
         }
 
     def sync_caches(self, force: bool = False) -> dict[str, Any]:
@@ -509,12 +596,26 @@ class CacheManager:
         else:
             repo_status = manifest.get("repo_symbol_cache", {"status": "VALID"})
 
+        # 3. 檢查長文件 Roadmap 最新版本切片快取 (P1-1)
+        roadmap_changed = (
+            force
+            or old_hashes.get("docs/08_roadmap_and_plans.md") != cur_hashes["docs/08_roadmap_and_plans.md"]
+            or not self.paths.current_version_plan_file.is_file()
+        )
+        if roadmap_changed and self.paths.roadmap_file.is_file():
+            roadmap_status = self._build_current_version_plan_slice(self.paths.roadmap_file)
+        elif self.paths.roadmap_file.is_file():
+            roadmap_status = manifest.get("roadmap_slice_cache", {"status": "VALID"})
+        else:
+            roadmap_status = {"status": "MISSING"}
+
         new_manifest = {
             "manifest_version": "1.0",
             "updated_at": utc_now_iso(),
             "source_hashes": cur_hashes,
             "spec_slice_cache": spec_status,
             "repo_symbol_cache": repo_status,
+            "roadmap_slice_cache": roadmap_status,
             "stage_digests": manifest.get("stage_digests", {}),
             "review_baseline": manifest.get(
                 "review_baseline",
@@ -1504,11 +1605,38 @@ class HybridRouter:
             return "FULL_AUTO"
         return "HUMAN_GATE"
 
-    def init_workspace(self, mode: str = "human-gate", goal_active: bool = False) -> dict[str, Any]:
+    def init_workspace(
+        self,
+        mode: str = "human-gate",
+        goal_active: bool = False,
+        clean_version: bool = False,
+    ) -> dict[str, Any]:
         """初始化目錄結構與 `docs/stage_state.json`；若為 `full-auto` 模式則同步建立初始基線 `CP-0`。"""
         self.paths.ensure_dirs()
         exec_mode = self._resolve_execution_mode(mode)
-        if not self.paths.stage_state_file.is_file():
+        is_fresh_init = not self.paths.stage_state_file.is_file()
+        archived_count = 0
+
+        if clean_version or is_fresh_init:
+            stale_digests = sorted(self.paths.shared_cache_dir.glob("stage*_digest.json"))
+            stale_payloads = sorted(p for p in self.paths.payloads_dir.iterdir() if p.is_file())
+            if stale_digests or stale_payloads:
+                ts = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d_%H%M%S")
+                archive_root = self.paths.scratch_dir / "archive" / ts
+                if stale_digests:
+                    digest_arch = archive_root / "digests"
+                    digest_arch.mkdir(parents=True, exist_ok=True)
+                    for p in stale_digests:
+                        shutil.move(str(p), str(digest_arch / p.name))
+                        archived_count += 1
+                if stale_payloads:
+                    payload_arch = archive_root / "payloads"
+                    payload_arch.mkdir(parents=True, exist_ok=True)
+                    for p in stale_payloads:
+                        shutil.move(str(p), str(payload_arch / p.name))
+                        archived_count += 1
+
+        if is_fresh_init:
             initial_state = {
                 "schema_version": "2.0.0",
                 "execution_mode": exec_mode,
@@ -1550,6 +1678,8 @@ class HybridRouter:
             "goal_command_active": bool(goal_active),
             "cache_manifest": manifest,
         }
+        if archived_count > 0:
+            result["archived_stale_files"] = archived_count
         if exec_mode == "FULL_AUTO" and not self.checkpoints.has_checkpoint("CP-0"):
             cp_code, cp_info = self.checkpoints.create_checkpoint(
                 name="CP-0",
@@ -1914,9 +2044,11 @@ class HybridRouter:
             wt_path_str = wt_path.relative_to(self.paths.root).as_posix()
 
         role_forbidden = self.worktrees.default_forbidden_for_role(worker_role)
+        rec_model = resolve_worker_model(worker_role, task.get("model_tier"))
         payload_in: dict[str, Any] = {
             "task_id": task_id,
             "attempt": attempt,
+            "recommended_model": rec_model,
             "dispatch_mode": "DELTA_RETRY" if is_retry else "STANDARD",
             "worker_role": worker_role,
             "cacheable": is_cacheable,
@@ -2010,6 +2142,7 @@ class HybridRouter:
             "attempt": attempt,
             "dispatch_mode": payload_in["dispatch_mode"],
             "worker_role": worker_role,
+            "recommended_model": rec_model,
             "worktree_path": wt_path_str,
             "payload_in_file": in_file.relative_to(self.paths.root).as_posix(),
             "c1_prefix_cache_key": c1_bundle["c1_prefix_cache_key"],
@@ -2072,13 +2205,18 @@ class HybridRouter:
         resolved_base_ref: str | None,
         files_filter: list[str] | None,
         repo_map_files: dict[str, Any],
+        diff_context_lines: int = DEFAULT_REVIEW_DIFF_CONTEXT,
+        include_generated: bool = False,
     ) -> dict[str, Any]:
         """擷取 `<base_ref>..HEAD` 受影響檔案之逐檔 Git Diff 與 `repo_symbol_map` 符號資訊。"""
+        ctx_lines = max(0, int(diff_context_lines))
         if not resolved_base_ref:
             return {
                 "changed_files": [],
                 "omitted_changed_files": [],
+                "omitted_generated_files": [],
                 "requested_files_without_diff": list(files_filter or []),
+                "diff_context_lines": ctx_lines,
                 "file_diffs": [],
                 "total_diff_tokens": 0,
             }
@@ -2091,6 +2229,7 @@ class HybridRouter:
         all_changed = [line.strip() for line in names_res.stdout.splitlines() if line.strip()]
 
         norm_filters = [f.strip().rstrip("/") for f in (files_filter or []) if f.strip()]
+        omitted_generated: list[str] = []
         if norm_filters:
             selected_files = [
                 chg for chg in all_changed
@@ -2104,7 +2243,15 @@ class HybridRouter:
             }
             missing_filters = [rf for rf in norm_filters if rf not in matched_filters]
         else:
-            selected_files = all_changed
+            if include_generated:
+                selected_files = all_changed
+            else:
+                selected_files = []
+                for chg in all_changed:
+                    if _is_excluded_generated_file(chg):
+                        omitted_generated.append(chg)
+                    else:
+                        selected_files.append(chg)
             omitted_files = []
             missing_filters = []
 
@@ -2113,7 +2260,7 @@ class HybridRouter:
         for fpath in selected_files:
             diff_res = run_git(
                 self.paths.root,
-                ["diff", "--no-color", f"{resolved_base_ref}..HEAD", "--", fpath],
+                ["diff", "--no-color", f"-U{ctx_lines}", f"{resolved_base_ref}..HEAD", "--", fpath],
                 check=False,
             )
             patch = diff_res.stdout
@@ -2134,7 +2281,9 @@ class HybridRouter:
         return {
             "changed_files": selected_files,
             "omitted_changed_files": omitted_files,
+            "omitted_generated_files": omitted_generated,
             "requested_files_without_diff": missing_filters,
+            "diff_context_lines": ctx_lines,
             "file_diffs": file_diffs,
             "total_diff_tokens": total_diff_tokens,
         }
@@ -2256,6 +2405,7 @@ class HybridRouter:
         ids: list[str] | str | None = None,
         files: list[str] | str | None = None,
         review_id: str | None = None,
+        diff_context_lines: int = DEFAULT_REVIEW_DIFF_CONTEXT,
     ) -> tuple[RouterExitCode, dict[str, Any]]:
         """
         確定性 W4 審查切片包派發器 (`prepare-review --stage {1,2,3B}`):
@@ -2317,7 +2467,9 @@ class HybridRouter:
         diff_bundle: dict[str, Any] = {
             "changed_files": [],
             "omitted_changed_files": [],
+            "omitted_generated_files": [],
             "requested_files_without_diff": [],
+            "diff_context_lines": max(0, int(diff_context_lines)),
             "file_diffs": [],
             "total_diff_tokens": 0,
         }
@@ -2339,11 +2491,34 @@ class HybridRouter:
                     "stage": stage_norm,
                     "error": f"無法解析指定的 --base-ref: {base_ref}",
                 }
+            if (
+                stage_norm == "3B"
+                and base_ref is None
+                and files_list is None
+                and not str(review_req.get("approved_git_sha") or "").strip()
+                and not str(review_req.get("recommended_base_ref") or "").strip()
+            ):
+                cp2_ref = self.checkpoints.resolve_checkpoint_ref("CP-2")
+                if cp2_ref:
+                    cp2_names_res = run_git(
+                        self.paths.root,
+                        ["diff", "--name-only", f"{cp2_ref}..HEAD"],
+                        check=False,
+                    )
+                    cp2_changed = [
+                        line.strip() for line in cp2_names_res.stdout.splitlines() if line.strip()
+                    ]
+                    if cp2_changed and not any(
+                        p.replace("\\", "/").removeprefix("./").startswith("src/") for p in cp2_changed
+                    ):
+                        resolved_base_ref = cp2_ref
+                        resolved_from = "CP-2:tests_only_incremental"
             repo_map = read_json(self.paths.repo_symbol_map_file, default={"files": {}}) or {}
             diff_bundle = self._collect_incremental_file_diffs(
                 resolved_base_ref=resolved_base_ref,
                 files_filter=files_list,
                 repo_map_files=repo_map.get("files", {}),
+                diff_context_lines=diff_context_lines,
             )
 
         # Stage 3B 未指定 --ids 時，優先對應變更檔案所屬 DAG 任務之 AC/EC；無對應則退回全部 indexed AC/EC
@@ -2395,11 +2570,13 @@ class HybridRouter:
             ),
         }
 
+        rec_model = resolve_worker_model("W4_REVIEWER_TESTER")
         payload_in: dict[str, Any] = {
             "review_id": rev_id,
             "task_id": rev_id,
             "review_stage": stage_norm,
             "worker_role": "W4_REVIEWER_TESTER",
+            "recommended_model": rec_model,
             "clean_room_bypass": True,
             "cacheable": False,
             "scope_boundary": {
@@ -2437,7 +2614,9 @@ class HybridRouter:
                 "head_sha": head_sha,
                 "changed_files": diff_bundle["changed_files"],
                 "omitted_changed_files": diff_bundle["omitted_changed_files"],
+                "omitted_generated_files": diff_bundle.get("omitted_generated_files", []),
                 "requested_files_without_diff": diff_bundle["requested_files_without_diff"],
+                "diff_context_lines": diff_bundle.get("diff_context_lines", max(0, int(diff_context_lines))),
                 "total_diff_tokens": diff_bundle["total_diff_tokens"],
                 "file_diffs": diff_bundle["file_diffs"],
             }
@@ -2525,6 +2704,7 @@ class HybridRouter:
             "review_id": rev_id,
             "stage": stage_norm,
             "worker_role": "W4_REVIEWER_TESTER",
+            "recommended_model": rec_model,
             "clean_room_bypass": True,
             "payload_in_file": out_review_in.relative_to(self.paths.root).as_posix(),
             "c1_prefix_cache_key": c1_bundle["c1_prefix_cache_key"],
@@ -2535,6 +2715,7 @@ class HybridRouter:
             "diff_base_ref": resolved_base_ref,
             "diff_base_resolved_from": resolved_from,
             "changed_files": diff_bundle["changed_files"],
+            "omitted_generated_files": diff_bundle.get("omitted_generated_files", []),
             "review_request_alignment": payload_in.get("review_request_alignment"),
             "full_auto_usage": state.get("full_auto_usage") if exec_mode == "FULL_AUTO" else None,
         }
@@ -2756,25 +2937,110 @@ class HybridRouter:
             "action": "腳本或測試/掃描工具執行異常 (Exit 6)，請重跑一次；仍失敗則交 W2/人類排查環境。",
         }
 
+    def query_symbol_map(
+        self,
+        file_path: str | None = None,
+        symbol: str | None = None,
+        limit: int = 30,
+    ) -> tuple[RouterExitCode, dict[str, Any]]:
+        """0-Token 查詢 `docs/cache/repo_symbol_map.json`，避免 LLM 整檔盲讀數萬 bytes 索引。"""
+        if not self.paths.repo_symbol_map_file.is_file():
+            return RouterExitCode.ENV_OR_TOOL_ERROR, {
+                "error": "repo_symbol_map.json 不存在，請先執行 cache-sync"
+            }
+
+        data = read_json(self.paths.repo_symbol_map_file, default={}) or {}
+        files_map = data.get("files", {}) if isinstance(data, dict) else {}
+        file_filter = (file_path or "").strip().replace("\\", "/")
+        if file_filter.startswith("./"):
+            file_filter = file_filter[2:]
+        sym_filter = (symbol or "").strip().lower()
+        cap = max(1, int(limit))
+
+        if not file_filter and not sym_filter:
+            file_entries = [
+                {"file": f, "symbol_count": len(info.get("symbols", []))}
+                for f, info in sorted(files_map.items())
+            ]
+            return RouterExitCode.OK, {
+                "mode": "file_index",
+                "total_files": len(file_entries),
+                "truncated": len(file_entries) > cap,
+                "files": file_entries[:cap],
+            }
+
+        matches: list[dict[str, Any]] = []
+        for f, info in sorted(files_map.items()):
+            if file_filter and not (f == file_filter or file_filter in f):
+                continue
+            for s in info.get("symbols", []):
+                name = str(s.get("name", ""))
+                sig = str(s.get("signature", ""))
+                if sym_filter and (sym_filter not in name.lower() and sym_filter not in sig.lower()):
+                    continue
+                matches.append({
+                    "file": f,
+                    "kind": s.get("kind", ""),
+                    "name": name,
+                    "signature": sig,
+                    "lines": s.get("lines", []),
+                })
+
+        return RouterExitCode.OK, {
+            "mode": "symbol_search",
+            "total_matches": len(matches),
+            "truncated": len(matches) > cap,
+            "matches": matches[:cap],
+        }
+
     def compile_stage_digest(self, stage_id: str) -> tuple[RouterExitCode, dict[str, Any]]:
         """
-        C4 Warm Cache：將該階段所有已完成任務之 `handover_summary` 彙整為
-        `docs/cache/stage{N}_digest.json`（納入 Git 版控，嚴格控制在 ≤ 1,000 tokens）。
+        C4 Warm Cache：將該階段增量已完成任務之 `handover_summary` 彙整為
+        `docs/cache/stage{N}_digest.json`（納入 Git 版控，嚴格控制在 ≤ 1,000 tokens，避免跨階段重複複製）。
         """
-        summaries: list[dict[str, str]] = []
+        norm_stage = str(stage_id or "").strip().upper()
+        digest_file = self.paths.shared_cache_dir / f"{stage_id.lower()}_digest.json"
+
+        task_stage_map: dict[str, str] = {}
+        dag = read_json(self.paths.task_dag_file, default={}) or {}
+        if isinstance(dag, dict):
+            for task in dag.get("tasks", []) or []:
+                if isinstance(task, dict) and task.get("task_id"):
+                    task_stage_map[str(task["task_id"])] = str(task.get("stage") or "").strip().upper()
+
+        prior_task_ids: set[str] = set()
+        for existing_digest in sorted(self.paths.shared_cache_dir.glob("stage*_digest.json")):
+            if existing_digest.resolve() == digest_file.resolve():
+                continue
+            prev_data = read_json(existing_digest, default={}) or {}
+            if isinstance(prev_data, dict):
+                for item in prev_data.get("completed_tasks", []) or []:
+                    if isinstance(item, dict) and item.get("task_id"):
+                        prior_task_ids.add(str(item["task_id"]))
+
+        summaries: list[dict[str, Any]] = []
         for out_file in sorted(self.paths.payloads_dir.glob("*_out.json")):
             data = read_json(out_file, default={})
-            if data.get("status") == "SUCCESS":
-                summaries.append({
-                    "task_id": data.get("task_id", out_file.stem),
-                    "summary": data.get("handover_summary", ""),
-                    "modified_files": data.get("modified_files", []),
-                })
+            if data.get("status") != "SUCCESS":
+                continue
+            tid = str(data.get("task_id", out_file.stem))
+            mapped_stage = task_stage_map.get(tid, "")
+            if mapped_stage:
+                if mapped_stage != norm_stage:
+                    continue
+            elif tid in prior_task_ids:
+                continue
+            summaries.append({
+                "task_id": tid,
+                "summary": data.get("handover_summary", ""),
+                "modified_files": data.get("modified_files", []),
+            })
 
         digest = {
             "stage_id": stage_id,
             "compiled_at": utc_now_iso(),
             "dev_head_tree": get_git_tree_hash(self.paths.root, "HEAD"),
+            "delta_only": True,
             "completed_tasks": summaries,
         }
         digest_text = json.dumps(digest, ensure_ascii=False)
@@ -2788,7 +3054,6 @@ class HybridRouter:
                 "action": "階段摘要超過 1,000 tokens，請輕量 Router Agent 先合併壓縮各任務摘要。",
             }
 
-        digest_file = self.paths.shared_cache_dir / f"{stage_id.lower()}_digest.json"
         write_json(digest_file, digest)
         return RouterExitCode.OK, {
             "stage_id": stage_id,
@@ -2801,6 +3066,71 @@ class HybridRouter:
 # 6. CLI 介面定義
 # ============================================================================
 
+_COMPACT_OUT_KEEP_KEYS = (
+    "status",
+    "error",
+    "action",
+    "route_to",
+    "stage",
+    "stage_id",
+    "task_id",
+    "review_id",
+    "payload_in_file",
+    "fixer_payload_file",
+    "digest_file",
+    "worktree_path",
+    "estimated_input_tokens",
+    "diff_tokens",
+    "digest_tokens",
+    "changed_files",
+    "omitted_generated_files",
+    "ready_count",
+    "suggested_file_batches",
+    "suggested_id_batches",
+    "archived_stale_files",
+    "recommended_model",
+    "roadmap_slice_cache",
+    "mode",
+    "total_matches",
+    "total_files",
+    "truncated",
+    "matches",
+    "files",
+)
+
+
+def _format_compact_cli_payload(
+    command: str,
+    code: RouterExitCode,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """壓縮 CLI stdout JSON，僅保留高訊號路由與預算欄位，降低 L1 Brain 上下文膨脹。"""
+    out: dict[str, Any] = {"router_exit_code": int(code)}
+    for key in _COMPACT_OUT_KEEP_KEYS:
+        if key in payload and payload[key] is not None:
+            out[key] = payload[key]
+    ready_tasks = payload.get("ready_tasks")
+    if isinstance(ready_tasks, list):
+        out["ready_tasks"] = [
+            {
+                "task_id": t.get("task_id"),
+                "role": t.get("role"),
+                "stage": t.get("stage"),
+            }
+            for t in ready_tasks
+            if isinstance(t, dict)
+        ]
+    for cp_key in ("checkpoint", "baseline_checkpoint"):
+        cp = payload.get(cp_key)
+        if isinstance(cp, dict):
+            out[cp_key] = {
+                "name": cp.get("name"),
+                "stage": cp.get("stage"),
+                "git_tag": cp.get("git_tag"),
+            }
+    return out
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="router.py",
@@ -2811,6 +3141,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         type=Path,
         default=Path.cwd(),
         help="專案根目錄路徑 (預設為當前目錄)",
+    )
+    parser.add_argument(
+        "--compact-out",
+        action="store_true",
+        help="輸出精簡單行 JSON（僅保留關鍵路由、檔案路徑與 token 估算欄位）",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -2826,9 +3161,19 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="標記本次任務已強制透過 /goal 指令啟動 (Full Auto Mode 必備)",
     )
+    p_init.add_argument(
+        "--clean-version",
+        action="store_true",
+        help="歸檔舊版 stage*_digest.json 與 .scratch/payloads/* 至 .scratch/archive/（保留 checkpoints）",
+    )
 
     p_sync = sub.add_parser("cache-sync", help="驗證檔案雜湊並增量更新 0-Token 規格切片與 AST 符號索引")
     p_sync.add_argument("--force", action="store_true", help="強制重建所有快取")
+
+    p_sym = sub.add_parser("symbol-query", help="0-Token 查詢 docs/cache/repo_symbol_map.json 避免整檔盲讀")
+    p_sym.add_argument("--file", dest="file_path", default=None, help="依檔案路徑子字串過濾")
+    p_sym.add_argument("--symbol", default=None, help="依符號名稱或簽章關鍵字過濾（不分大小寫）")
+    p_sym.add_argument("--limit", type=int, default=30, help="最多回傳筆數 (預設: 30)")
 
     sub.add_parser("next-batch", help="檢查人工閘門或恢復點並計算下一批可平行派發之 DAG 任務節點")
 
@@ -2869,6 +3214,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=None,
         help="自訂審查識別碼 (預設依 stage 與切片雜湊自動產生)",
     )
+    p_rev.add_argument(
+        "--diff-context",
+        type=int,
+        default=DEFAULT_REVIEW_DIFF_CONTEXT,
+        help=f"增量 git diff 上下文行數 (預設: {DEFAULT_REVIEW_DIFF_CONTEXT})",
+    )
 
     p_coll = sub.add_parser("collect", help="驗收 Worker _out.json、檢查越界、合併 Worktree 或生成 Merge Fixer")
     p_coll.add_argument("--task-id", required=True, help="目標任務 ID")
@@ -2907,11 +3258,21 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.command == "init":
-            payload = router.init_workspace(mode=args.mode, goal_active=args.goal_active)
+            payload = router.init_workspace(
+                mode=args.mode,
+                goal_active=args.goal_active,
+                clean_version=args.clean_version,
+            )
             code = RouterExitCode.OK
         elif args.command == "cache-sync":
             payload = router.cache.sync_caches(force=args.force)
             code = RouterExitCode.OK
+        elif args.command == "symbol-query":
+            code, payload = router.query_symbol_map(
+                file_path=args.file_path,
+                symbol=args.symbol,
+                limit=args.limit,
+            )
         elif args.command == "next-batch":
             code, payload = router.get_next_parallel_batch()
         elif args.command == "dispatch":
@@ -2928,6 +3289,7 @@ def main(argv: list[str] | None = None) -> int:
                 ids=args.ids,
                 files=args.files,
                 review_id=args.review_id,
+                diff_context_lines=args.diff_context,
             )
         elif args.command == "collect":
             code, payload = router.collect_task_result(
@@ -2968,7 +3330,11 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"error": str(exc)}, ensure_ascii=False, indent=2), file=sys.stderr)
         return int(RouterExitCode.ENV_OR_TOOL_ERROR)
 
-    print(json.dumps({"router_exit_code": int(code), **payload}, ensure_ascii=False, indent=2))
+    if args.compact_out:
+        compact_payload = _format_compact_cli_payload(args.command, code, payload)
+        print(json.dumps(compact_payload, ensure_ascii=False, separators=(",", ":")))
+    else:
+        print(json.dumps({"router_exit_code": int(code), **payload}, ensure_ascii=False, indent=2))
     return int(code)
 
 

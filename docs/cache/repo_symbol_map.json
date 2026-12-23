@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "updated_at": "2026-12-23T07:57:42+00:00",
+  "updated_at": "2026-12-23T08:58:11+00:00",
   "files": {
     "src/__init__.py": {
       "sha256": "sha256:e00ff234c235bc51437125151617a551cd0e57cbf2ff842591d542795494b68e",
@@ -2131,7 +2131,7 @@
       ]
     },
     "tools/router.py": {
-      "sha256": "sha256:06761db555861ee7eae65c54fe9516092818f0126b969d50aadc81533f514a33",
+      "sha256": "sha256:3ca8d84cdb577b338816cb4c5fabcbc47ae2830e3dd8e75e609dbfe1463143c0",
       "symbols": [
         {
           "kind": "class",
@@ -2144,6 +2144,26 @@
           "doc_head": "Router 標準 Exit Code 定義（供 CI 或上層 Orchestrator 判讀）。"
         },
         {
+          "kind": "function",
+          "name": "_is_excluded_generated_file",
+          "signature": "def _is_excluded_generated_file(path: str) -> bool",
+          "lines": [
+            69,
+            81
+          ],
+          "doc_head": "判斷是否為自動產生之快取、lockfile 或 minified 產物，避免無謂消耗審查 diff token。"
+        },
+        {
+          "kind": "function",
+          "name": "resolve_worker_model",
+          "signature": "def resolve_worker_model(worker_role: str, override: str | None=None) -> str",
+          "lines": [
+            94,
+            98
+          ],
+          "doc_head": "依 Worker 角色解析建議模型層級（可由 DAG `model_tier` 顯式覆寫）。"
+        },
+        {
           "kind": "class",
           "name": "WorkspacePaths",
           "methods": [
@@ -2151,8 +2171,8 @@
             "ensure_dirs"
           ],
           "lines": [
-            214,
-            283
+            258,
+            331
           ],
           "doc_head": "工作區標準目錄與檔案路徑映射。"
         },
@@ -2161,8 +2181,8 @@
           "name": "utc_now_iso",
           "signature": "def utc_now_iso() -> str",
           "lines": [
-            290,
-            291
+            338,
+            339
           ],
           "doc_head": ""
         },
@@ -2171,8 +2191,8 @@
           "name": "normalize_full_auto_usage",
           "signature": "def normalize_full_auto_usage(raw: dict[str, Any] | None) -> dict[str, Any]",
           "lines": [
-            294,
-            315
+            342,
+            363
           ],
           "doc_head": "正規化 `full_auto_usage` 計數欄位："
         },
@@ -2181,8 +2201,8 @@
           "name": "estimate_tokens",
           "signature": "def estimate_tokens(text: str) -> int",
           "lines": [
-            318,
-            328
+            366,
+            376
           ],
           "doc_head": "確定性輕量 Token 估算器（無須外部 tokenizer 依賴）："
         },
@@ -2191,8 +2211,8 @@
           "name": "sha256_file",
           "signature": "def sha256_file(path: Path) -> str",
           "lines": [
-            331,
-            339
+            379,
+            387
           ],
           "doc_head": "計算檔案之 SHA-256 雜湊值；若檔案不存在則回傳 'MISSING'。"
         },
@@ -2201,8 +2221,8 @@
           "name": "run_git",
           "signature": "def run_git(root: Path, args: list[str], check: bool=True) -> subprocess.CompletedProcess[str]",
           "lines": [
-            342,
-            350
+            390,
+            398
           ],
           "doc_head": "於指定目錄執行 Git 子程序。"
         },
@@ -2211,8 +2231,8 @@
           "name": "get_git_tree_hash",
           "signature": "def get_git_tree_hash(root: Path, ref: str='HEAD') -> str",
           "lines": [
-            353,
-            358
+            401,
+            406
           ],
           "doc_head": "取得指定 Git Ref 之 Tree Hash（用於 C3 增量快取鍵）。"
         },
@@ -2221,8 +2241,8 @@
           "name": "read_json",
           "signature": "def read_json(path: Path, default: Any=None) -> Any",
           "lines": [
-            361,
-            365
+            409,
+            413
           ],
           "doc_head": ""
         },
@@ -2231,8 +2251,8 @@
           "name": "write_json",
           "signature": "def write_json(path: Path, data: Any) -> None",
           "lines": [
-            368,
-            372
+            416,
+            420
           ],
           "doc_head": ""
         },
@@ -2241,8 +2261,8 @@
           "name": "_deep_merge_dicts",
           "signature": "def _deep_merge_dicts(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]",
           "lines": [
-            375,
-            383
+            423,
+            431
           ],
           "doc_head": "將解析自設定檔的鍵值遞迴合併至預設字典，保留缺漏鍵的預設值。"
         },
@@ -2251,8 +2271,8 @@
           "name": "_parse_scalar_or_list",
           "signature": "def _parse_scalar_or_list(val: str) -> Any",
           "lines": [
-            386,
-            398
+            434,
+            446
           ],
           "doc_head": ""
         },
@@ -2261,8 +2281,8 @@
           "name": "load_yaml_or_json",
           "signature": "def load_yaml_or_json(path: Path, default: dict[str, Any]) -> dict[str, Any]",
           "lines": [
-            401,
-            438
+            449,
+            486
           ],
           "doc_head": "載入 `gates.yml`（支援 JSON、PyYAML 或內建輕量縮排 YAML 解析器），並補齊預設值。"
         },
@@ -2272,6 +2292,7 @@
           "methods": [
             "__init__",
             "compute_current_hashes",
+            "_build_current_version_plan_slice",
             "sync_caches",
             "_build_spec_slices",
             "get_task_spec_slice",
@@ -2286,8 +2307,8 @@
             "invalidate_on_spec_rollback"
           ],
           "lines": [
-            445,
-            918
+            493,
+            1019
           ],
           "doc_head": "實作第 5 節「四層級上下文與 Token 快取機制」："
         },
@@ -2304,8 +2325,8 @@
             "cleanup_all_worktrees"
           ],
           "lines": [
-            925,
-            1073
+            1026,
+            1174
           ],
           "doc_head": "實作第 4 節「平行 Git Worktree 調度與專屬 Merge Fixer 機制」："
         },
@@ -2328,8 +2349,8 @@
             "_write_auto_halt_report"
           ],
           "lines": [
-            1080,
-            1472
+            1181,
+            1573
           ],
           "doc_head": "管理 Full Auto Mode 之不可變恢復點（CP-0 ~ CP-5）："
         },
@@ -2354,21 +2375,32 @@
             "prepare_review",
             "collect_task_result",
             "route_gate_exit_code",
+            "query_symbol_map",
             "compile_stage_digest"
           ],
           "lines": [
-            1479,
-            2797
+            1580,
+            3062
           ],
           "doc_head": "L2 Hybrid Router 核心狀態機與協調器。"
+        },
+        {
+          "kind": "function",
+          "name": "_format_compact_cli_payload",
+          "signature": "def _format_compact_cli_payload(command: str, code: RouterExitCode, payload: dict[str, Any]) -> dict[str, Any]",
+          "lines": [
+            3102,
+            3131
+          ],
+          "doc_head": "壓縮 CLI stdout JSON，僅保留高訊號路由與預算欄位，降低 L1 Brain 上下文膨脹。"
         },
         {
           "kind": "function",
           "name": "build_arg_parser",
           "signature": "def build_arg_parser() -> argparse.ArgumentParser",
           "lines": [
-            2804,
-            2900
+            3134,
+            3251
           ],
           "doc_head": ""
         },
@@ -2377,8 +2409,8 @@
           "name": "main",
           "signature": "def main(argv: list[str] | None=None) -> int",
           "lines": [
-            2903,
-            2972
+            3254,
+            3338
           ],
           "doc_head": ""
         }
