@@ -1,150 +1,48 @@
-# 取消全域安裝收斂專案邊界、`gemini_bridge` MCP ServerName 防呆與 `social_inspect_media` 權限白名單修復規格 (`v0.6.1`)
+# v0.6.2 規格書：IG 日文新版側欄相容修復、離線貼文草稿引擎與多批次預覽
 
-## 1. 功能需求
+> 版本：`v0.6.2`｜分支：`auto/dev`｜基線：`CP-0`｜單一來源：`docs/08_roadmap_and_plans.md`
 
-### FR-01: 取消全域安裝並收斂為專案初始化腳本 (`scripts/setup_mac.sh`, `scripts/install_global.sh`)
-- `scripts/setup_mac.sh` 為唯一專案初始化腳本，支援 `--skip-venv`、`--cleanup-global`、`-h|--help`（未定義參數輸出 Usage 並以結束碼 `2` 退出）：
-  - 未傳 `--skip-venv`：若 `.venv/` 已存在則重用，否則檢查 `uv`（缺失時以非零結束碼退出）並執行 `uv venv --python 3.12 .venv` 與 `uv pip install --python .venv/bin/python -e ".[dev]"`。
-  - 傳入 `--skip-venv`：完整跳過 `uv` 與 `.venv/` 檢查建立（離線沙盒可完成目錄與設定初始化，外部工具檢查不中斷退出）。
-  - 建立 `.runtime/logs/`、`.runtime/screenshots/`、`chrome-profile/`、`media_inbox/`、`.agents/`。
-  - `.runtime/schedule_queue.json`、`.agents/mcp_config.json`、`.runtime/agy-local-settings.json` 不存在時建立；已存在時保留內容不覆寫（即使原權限為 `0644` 亦一律收緊為 `0600`）：
-    - `.runtime/schedule_queue.json` 預設內容：`{"version":1,"jobs":[]}\n`。
-    - `.agents/mcp_config.json` 註冊 `mcpServers.social_browser`：`command="<REPO_ROOT>/.venv/bin/python"`、`args=["-m", "src.mcp_social_server"]`、`cwd="<REPO_ROOT>"`、`env={"LOCAL_AGENT_CONFIG": "<REPO_ROOT>/config/settings.yaml"}`。
-    - `.runtime/agy-local-settings.json` 之 `permissions.allow` 精確收錄 `5` 個唯讀工具：`mcp(social_browser/social_read)`、`mcp(social_browser/social_inspect_media)`、`mcp(social_browser/browser_open)`、`mcp(social_browser/browser_snapshot)`、`mcp(social_browser/browser_screenshot)`；`permissions.ask` 精確收錄 `5` 個寫入／動作工具：`mcp(social_browser/browser_act)`、`mcp(social_browser/browser_upload)`、`mcp(social_browser/social_stage_post)`、`mcp(social_browser/social_publish_staged)`、`mcp(social_browser/social_schedule_manage)`。
-  - 既有 `chrome-profile/`、`media_inbox/`、`.runtime/schedule_queue.json`、`config/settings.yaml` 一律 `100%` 保留不覆寫；寫入 `~/.local-agent-up/`、`~/.local/bin/`、`~/.gemini/config/mcp_config.json`、`~/.gemini/skills/` 之檔案數為 `0`。
-- `--cleanup-global`：僅移除 `${LOCAL_BIN_DIR:-$HOME/.local/bin}/{agy-daemon,agy-local,llama-local}` 中「為 symlink 且解析目標位於 `<REPO_ROOT>/` 或 `$HOME/.local-agent-up/` 內」之項目；`LOCAL_BIN_DIR` 不存在或含 dangling symlink 時安全略過並回結束碼 `0`；非 symlink 或外部 symlink 跳過。絕不刪除 `$HOME/.local-agent-up/chrome-profile`、`$HOME/.local-agent-up/runtime/schedule_queue.json` 或 `$HOME/.cache/huggingface`；若 `$HOME/.local-agent-up/chrome-profile` 存在，輸出安全手動遷移提示。
-- `scripts/install_global.sh`：改為 deprecated 轉發腳本，向 stderr 印出 deprecation 提示（導向 `./scripts/setup_mac.sh`）並執行 `exec "$REPO_ROOT/scripts/setup_mac.sh" "$@"`；寫入全域目錄檔案數為 `0`。
+## 1. 功能需求 (FR-01 ~ FR-05)
 
-### FR-02: 腳本預設執行邊界收斂至專案根目錄 (`scripts/agy-daemon`, `scripts/agy-local`, `scripts/start_chrome.sh`)
-- 三支腳本統一採用以下預設與覆寫優先序：
-  - `LOCAL_AGENT_HOME="${LOCAL_AGENT_HOME:-$REPO_ROOT}"`
-  - `RUNTIME_DIR="${LOCAL_AGENT_RUNTIME_DIR:-$LOCAL_AGENT_HOME/.runtime}"`
-  - `VENV_PYTHON="${LOCAL_AGENT_VENV_PYTHON:-$LOCAL_AGENT_HOME/.venv/bin/python}"`
-  - `CHROME_PROFILE_DIR="${CHROME_PROFILE_DIR:-$LOCAL_AGENT_HOME/chrome-profile}"`
-  - `MEDIA_INBOX_DIR="${LOCAL_AGENT_MEDIA_INBOX:-$LOCAL_AGENT_HOME/media_inbox}"`
-  - `CONFIG_FILE="${LOCAL_AGENT_CONFIG:-$LOCAL_AGENT_HOME/config/settings.yaml}"`
-  - `SETTINGS_FILE="${LOCAL_AGENT_SETTINGS:-$RUNTIME_DIR/agy-local-settings.json}"`
-- `scripts/agy-daemon`：匯出 `LOCAL_AGENT_HOME`、`LOCAL_AGENT_CONFIG`、`LOCAL_AGENT_RUNTIME_DIR`、`LOCAL_AGENT_MEDIA_INBOX`、`CHROME_PROFILE_DIR`；啟動 `bridge`（`src.gemini_bridge`）、`scheduler`（`src.scheduler.worker`）、`mcp`（`src.mcp_social_server`）前固定執行 `cd "$REPO_ROOT"`。`up` 預設目標 `llm`（`llama` 與 `bridge`，Chrome 啟動數 `0`）；`down` 預設 `all`；`down chrome` 嚴格比對 `--user-data-dir=<resolved CHROME_PROFILE_DIR>` 才送出訊號。自動清除 stale `.runtime/*.pid`、缺 `$RUNTIME_DIR/schedule_queue.json` 時建立並 `chmod 600`、重複 `up`/`down` 冪等（結束碼 `0`）。逾時：`llama` `90s`、`bridge` `15s`、`chrome` `15s`、`scheduler` `10s`，逾時回非零碼並印 `$RUNTIME_DIR/logs/<svc>.log`。Usage／錯誤訊息用 `./scripts/agy-daemon` 且保留 `"agy-daemon up"` 子字串。
-- `scripts/agy-local`：預設 `SETTINGS_FILE`、`SDK_PYTHON="$VENV_PYTHON"`、`CONFIG_FILE`；預設 Chrome 啟動數 `0`；支援 `--with-llm`、`--with-social`、`--sdk`（`exec` 前執行 `cd "$REPO_ROOT"`）。於 loopback `http://127.0.0.1:8090/health` 執行唯讀探測（`<= 0.5s`，`curl --max-time 0.4`，不含 shell 冷啟動）：
-  - HTTP `200` 且 JSON 含 `llama_server=="ok"` 或 `status=="ok"`（且無 `"loading"`/`"unreachable"`）-> 啟動 `agy` / `--sdk`（結束碼 `0` 或透傳）。
-  - HTTP `503`，或 HTTP `200` 且 `llama_server=="loading"` 或 `status=="loading"` -> 輸出 `LOADING` 與 `./scripts/agy-daemon status`，結束碼 `1`。
-  - 連線拒絕／逾時 -> 輸出 `unreachable` 與 `./scripts/agy-daemon up llm`，結束碼 `1`。
-  - HTTP `200` 格式錯誤 JSON、缺失 `llama_server` 與 `status` 欄位，或非 `200`/`503` 狀態碼／`"unreachable"` -> 輸出 `unhealthy` 與 `./scripts/agy-daemon logs bridge`，結束碼 `1`。
-- `scripts/start_chrome.sh`：寫入 `$RUNTIME_DIR/chrome.pid` 與 `$RUNTIME_DIR/logs/chrome.log`；保留 `is_chrome_pid_ours()` 嚴格比對 `--user-data-dir=<resolved CHROME_PROFILE_DIR>` 與防重複啟動保護。
+- **FR-01** (`src/platforms/instagram.py`): 保留既有 EN/ZH-TW/JA `CREATE_LABELS` 與 `POST_SUBMENU_LABELS` 不變；新增精確 `JA_CREATE_SELECTORS` (`svg[aria-label="投稿"]`, `a[aria-label="投稿"]`, `[role="link"][aria-label="投稿"]`, `[role="link"]:has(svg[aria-label="投稿"])`)，禁寬鬆 `button:has-text("投稿")` 誤撞「再投稿」/「投稿をシェア」；點擊支援直開 `div[role="dialog"]` 或子選單（限定 `[role="menu"]`/`[role="menuitem"]`/非側欄）雙分支；JA `svg[aria-label="検索"]` 觸發 `search_accounts()`；login/2FA/CAPTCHA 立即暫停。
+- **FR-02** (`src/social/draft_builder.py`, `src/social/inbox_discovery.py`): 實作 `load_batch_meta(subdir, grandchild, inbox_root)` 雙層繼承（`<grandchild>` 逐欄覆蓋 `<subdir>`、`<=65536B`、`yaml.safe_load`、16 白名單欄：`template_id, coser_handle, year, month_abbr, day, event_code, day_num, extra_hashtags, collaborator, photo_tag_handle, photo_tag_scope, aspect_ratio, schedule_mode, schedule_at, schedule_start, schedule_interval_hours`），非法/未知/逃逸 symlink 拋 `GuardError`，不計輪播上限；實作 `build_batch_draft()` 三層優先序（顯式＞meta＞EXIF/calendar/known_handles/預設），`known_handles` 命中僅列 `suggested_coser_handle`（`needs_confirm=true, ready_to_stage=false`），缺欄回 `status="needs_input"` 含 `<TODO_*>` 不拋錯，衝突寫 `warnings`+`ready_to_stage=false`，併用 `schedule_start`+`schedule_interval_hours>0` 依字典序錯開；實作 `save_draft_bundle()` 以 `0600` 原子寫入 `.runtime/drafts/<slug>.{json,md}`（零 `confirm_token`）。
+- **FR-03** (`src/mcp_social_server.py`): 嚴守 `10` 工具（`<=10`）與單描述 `<=320` 字；`social_inspect_media`（`permissions.allow`、預設離線 `0` Chrome、不寫檔）新增 `include_draft_preview=False`, `template_id=None`, `auto_search_ig=False`（僅 `true` 且缺 `coser_handle`+未命中 `known_handles` 時連既有 `127.0.0.1:9222` 抓 Top-5，禁彈窗）, `schedule_start=None`, `schedule_interval_hours=None`；`social_stage_post`（`permissions.ask`）新增 `dry_run=False`（`true` 免開 Chrome、免上傳、零 `confirm_token`，驗證並 `0600` 寫 `.runtime/drafts/<slug>.{json,md}` 回 `status="draft_saved"`）。
+- **FR-04** (`config/known_handles.yaml.example`, `src/agent_core.py`): 新增 `config/known_handles.yaml.example` 示範 `handles:` 映射（無真實個資，註記本地複本不入 Git）；`VerificationConfig.known_handles_path` 預設維持 `None`；同步 `LOCAL_SYSTEM_INSTRUCTIONS` 補 `ServerName="social_browser"`、`social_inspect_media`、`inbox_search:` 及先草稿後暫存流程。
+- **FR-05** (`README.md`, `.agents/skills/social-browser/SKILL.md`, `templates/ig_cosplay_event_post_prompt.md`, `tests/test_v062_draft_and_ja_nav.py`, `docs/03_test_plan.md`): 同步離線草稿預覽與 `dry_run=True` 操作指引，並補齊 `EC-01`~`EC-16` 離線隔離測試（`tmp_path`）。
 
-### FR-03: `gemini_bridge` 保留 `<mcp_servers>` 區塊與 `ServerName="social_browser"` 自動正規化 (`src/gemini_bridge.py`)
-- 新增常數 `SOCIAL_MCP_SERVER_NAME = "social_browser"` 與 `KNOWN_SOCIAL_MCP_TOOLS: frozenset[str]`（精確 `10` 工具：`browser_open`、`browser_snapshot`、`browser_act`、`browser_upload`、`browser_screenshot`、`social_inspect_media`、`social_read`、`social_stage_post`、`social_publish_staged`、`social_schedule_manage`）。
-- `extract_system_text(body, cfg)`：當 `cfg.bridge.slim_system_prompt` 為 `True` 且 `len(combined) > cfg.bridge.max_system_chars` 時，以 `re.DOTALL` 擷取完整 `<mcp_servers>...</mcp_servers>` 區塊：
-  1. 前綴 `combined[:max_chars]` 已含完整 `<mcp_servers>...</mcp_servers>`：不重複附加。
-  2. 前綴截斷於 `<mcp_servers>` 內（有開標籤無閉標籤）：裁切前綴至 `<mcp_servers>` 之前並附加完整區塊。
-  3. 區塊位於 `max_chars` 之後：保留前綴並附加完整區塊。
-  - `slim_footer` 保留標題 `"[Local Gemma 4 E4B Runtime Guidance]"`、列出 `social_inspect_media` 與其他 `social_*` 工具，並載明 `When calling call_mcp_tool, ALWAYS set ServerName="social_browser".`。
-- 新增 `normalize_mcp_tool_args(fn_name: str, args: dict[str, Any]) -> dict[str, Any]`：防呆非 `dict` 之 `args` 與不可雜湊（unhashable）之 `ToolName`（直接原樣回傳不拋例外）。當 `fn_name == "call_mcp_tool"`、`args.get("ToolName") in KNOWN_SOCIAL_MCP_TOOLS`，且 `args.get("ServerName")` 為遺失、空字串、純空白、非字串或非 `"social_browser"`（如 `"social_tools"`、`"mcp_social_browser"`）時，回傳複製字典並設 `ServerName = "social_browser"`；其餘情況原樣回傳。
-- 同時於非串流 `openai_response_to_gemini()` 與 `create_app()` 之串流 `sse_generator()`（含 `alt == "sse"` 與 `alt != "sse"` JSON 陣列 fallback）套用 `normalize_mcp_tool_args()`。
+## 2. 驗收條件 (AC-01 ~ AC-08)
 
-### FR-04: 組態預設路徑與環境覆寫一致化 (`config/settings.yaml`, `src/config.py`)
-- `config/settings.yaml`：`browser.profile_dir: "./chrome-profile"`、`scheduler.queue_file: "./.runtime/schedule_queue.json"`、`scheduler.pid_file: "./.runtime/scheduler.pid"`（確認 `media_inbox_dir: "./media_inbox"`、`screenshots_dir: "./.runtime/screenshots"`、`templates_dir: "./templates"`、`events_calendar_path: "./config/events_calendar.yaml"`）。
-- `src/config.py`：Pydantic 預設值改為 `./chrome-profile`、`./.runtime/screenshots`、`./.runtime/schedule_queue.json`、`./.runtime/scheduler.pid`、`./templates`、`./config/events_calendar.yaml`。
-- 修正 `BrowserConfig.resolved_profile_dir` 屬性依 `PROJECT_ROOT` 解析相對路徑。
-- `load_config()` 固定三階優先序：明確 `path` -> `LOCAL_AGENT_CONFIG` -> `DEFAULT_CONFIG_PATH`（`<PROJECT_ROOT>/config/settings.yaml`）；若 `LOCAL_AGENT_CONFIG` 指向不存在檔案，沿用既有機制回退讀取 `DEFAULT_CONFIG_PATH`。移除 `GLOBAL_CONFIG_PATH` 自動探索（保留常數並標 deprecated 供 import 相容）。
-- 新增 `LOCAL_AGENT_RUNTIME_DIR` 覆寫（相對路徑依 `PROJECT_ROOT` 解析）：設定 `screenshots_dir`=`<runtime_dir>/screenshots`、`queue_file`=`<runtime_dir>/schedule_queue.json`、`pid_file`=`<runtime_dir>/scheduler.pid`；保留 `LOCAL_AGENT_DATA_DIR` 相容覆寫，兩者並存時上述 `3` 項以 `LOCAL_AGENT_RUNTIME_DIR` 優先。
+- **AC-01** (FR-01): Given 已登入 JA IG 含 `svg[aria-label="投稿"]` 且動態牆含「再投稿」「投稿をシェア」；When `check_session()` 與開 Create Modal；Then 回 `authenticated` 僅點精確側欄（直開或子選單皆成功），不誤中動態牆按鈕。
+- **AC-02** (FR-01): Given JA IG 含 `svg[aria-label="検索"]` 或處於登入/2FA 頁；When `search_accounts()` / `check_session()`；Then 搜尋可觸發回候選或 `no_results`，登入/2FA 立即回 `login_required` 或 `human_verification_required`。
+- **AC-03** (FR-02): Given 雙層 `batch_meta.yaml`（`<=65536B`、白名單內）；When `load_batch_meta()`；Then `<grandchild>` 逐欄覆蓋 `<subdir>`（`extra_hashtags` 整欄取代），`batch_meta.yaml` 不計入 `1..10` 輪播上限。
+- **AC-04** (FR-02): Given 顯式參數、`batch_meta.yaml` 與 EXIF/`events_calendar.yaml`/`known_handles.yaml`；When `build_batch_draft()`；Then 嚴守三層優先序，`known_handles` 僅填 `suggested_coser_handle`（`needs_confirm=true, ready_to_stage=false`），日期/場次衝突寫 `warnings`+`ready_to_stage=false`，併用 `schedule_start`+`schedule_interval_hours>0` 按字典序錯開（否則 `schedule_at=null, schedule_mode="ig_native"`）。
+- **AC-05** (FR-02): Given 有效草稿 dict（無 `confirm_token`）；When `save_draft_bundle()`；Then 於 `.runtime/drafts/` 原子寫入 `<slug>.{json,md}` mode `0600` 且含完整摘要與無 `confirm_token`。
+- **AC-06** (FR-03): Given `10` 個註冊 MCP 工具與 Chrome 未啟動；When `social_inspect_media(include_draft_preview=True, auto_search_ig=False)`；Then 工具數 `==10`、描述皆 `<=320` 字、`0` Chrome 連線、不寫檔，且辨識 `./media_inbox/乙醚/{1,2,3}` 為 `CWT74 Day1` 與 `missing_fields=["coser_handle"]`。
+- **AC-07** (FR-03): Given Chrome 未啟動；When `social_stage_post(..., dry_run=True)`；Then `0` Chrome 連線、`0` 上傳、零 `confirm_token`，成功時寫 `0600` 草稿回 `status="draft_saved"`，失敗時回 `status="error"` 且不產檔。
+- **AC-08** (FR-04, FR-05): Given 專案工作區；When 檢視 `config/known_handles.yaml.example`、`src/agent_core.py` 與文件範本；Then 均含最新 `social_browser`/`social_inspect_media`/`inbox_search:`/`dry_run=True` 規範且無真實個資。
 
-### FR-05: 文件、Prompt 與測試同步 (`AGENTS.md`, `README.md`, `docs/06_deployment_guide.md`, `.agents/skills/social-browser/SKILL.md`, `templates/ig_cosplay_event_post_prompt.md`, `tests/test_native_daemon_cli.py`, `tests/test_guards_and_bridge.py`, `docs/03_test_plan.md`)
-- 更新 `5` 份文件／Prompt 為專案作用域指令與路徑（詳見各檔專屬檢核條件），保留 `AGENTS.md` 路線圖紀律規範並移除有效全域安裝操作指令。
-- 更新 `tests/test_native_daemon_cli.py`、`tests/test_guards_and_bridge.py` 與 `docs/03_test_plan.md`，覆蓋全部 `16` 項邊界條件。
+## 3. 邊界條件 (EC-01 ~ EC-16)
 
-## 2. 驗收準則 (Given / When / Then)
+- **EC-01** [空值/缺漏]: `coser_handle` 缺漏時 `build_batch_draft()` 回 `status="needs_input"`、`missing_fields` 含 `"coser_handle"`、`draft_caption` 含 `@<TODO_COSER_HANDLE>`，不拋 `GuardError`。
+- **EC-02** [空值/缺漏]: `config/known_handles.yaml` 不存在或 `known_handles_path: null` 時回空候選，不阻斷離線草稿生成。
+- **EC-03** [極大值/溢位]: 單批媒體 `>10` 張時 `exceeds_carousel_limit=true`、`ready_to_stage=false`；`dry_run=True` 回 `status="error"` 不標示就緒且不發 `confirm_token`。
+- **EC-04** [極大值/溢位]: 合併後 hashtags `>30` 個或 `draft_caption` `>2200` 字時，`build_batch_draft()` 回 `status="invalid"` 與 `validation_errors`；`dry_run=True` 回 `status="error"` 不寫檔。
+- **EC-05** [非法格式]: 顯式 `slug` 含 `/`/`..`/`\` 或 `batch_id` 含 `..`/`\`/絕對路徑或 target 為逃出 `.runtime/drafts/` 之 symlink 時拋 `GuardError`（合法 `<subdir>/<grandchild>` 安全映射為 `<subdir>__<grandchild>`）。
+- **EC-06** [非法格式]: 傳入未知 `template_id` 時回報錯誤且不產生任何草稿檔案。
+- **EC-07** [逾時/斷線]: Chrome CDP 未啟動時 `social_inspect_media(include_draft_preview=True)` 與 `social_stage_post(dry_run=True)` 維持 `100%` 離線成功（`0` Chrome 連線）。
+- **EC-08** [逾時/斷線]: `check_session()` 在 JA IG 頁無建立按鈕且見登入 CTA（`ログイン`+`登録する`）時回 `login_required`，不誤判 `authenticated`。
+- **EC-09** [資料遺失/損毀]: 圖片缺 EXIF 或場次日曆無對應時，`missing_fields` 列缺漏欄位並以 `<TODO_*>` 標記，不拋 `GuardError`。
+- **EC-10** [資料遺失/損毀]: 單批含損毀圖片時記錄 warning，不阻塞其餘批次草稿生成。
+- **EC-11** [併發/冪等]: 重複 `save_draft_bundle()` 同一 `batch_id` 採原子替換覆蓋，不殘留 `.tmp` 半成品。
+- **EC-12** [併發/冪等]: 多次呼叫 `social_inspect_media(include_draft_preview=True)` 維持 `100%` 唯讀無磁碟寫入。
+- **EC-13** [權限/風控]: `JA_CREATE_SELECTORS` 不誤點「再投稿」/「投稿をシェア」；`draft_preview` 與 `dry_run=True` 絕不產生 `confirm_token` 且不呼叫 `social_publish_staged`。
+- **EC-14** [權限/風控]: `.runtime/drafts/*.{json,md}` 強制 `0600`（`umask 077`）；MCP 工具數維持 `10` 且單工具描述 `<=320` 字。
+- **EC-15** [權限/風控]: `batch_meta.yaml` 含未知欄位、`>65536B`、`schedule_interval_hours<=0`/單獨傳入 `schedule_start` 或 `schedule_interval_hours`、`bool`/`NaN`/`inf`、非法 handle/日期或逃逸 `media_inbox` 之 symlink 立即拋 `GuardError`；合法 `batch_meta.yaml` 不計入 `1..10` 輪播上限。
+- **EC-16** [權限/風控]: `batch_meta.yaml`/顯式日期場次與 EXIF 衝突時採顯式值、寫 `warnings` 與 `ready_to_stage=false`；`auto_search_ig=False` 時 `0` Chrome 連線。
 
-### AC-01
-- Given 乾淨暫存環境且既有檔案權限為 `0644` -> When 執行 `./scripts/setup_mac.sh --skip-venv` 或 `./scripts/install_global.sh --skip-venv` -> Then `~/.local-agent-up/`、`~/.local/bin/`、`~/.gemini/config/mcp_config.json`、`~/.gemini/skills/` 寫入檔案數為 `0`；專案內建立 `.runtime/agy-local-settings.json`（`0600`，`5` allow 含 `mcp(social_browser/social_inspect_media)` / `5` ask）、`.agents/mcp_config.json`（`0600`，含 `env.LOCAL_AGENT_CONFIG` 與 `cwd=<REPO_ROOT>`）、`.runtime/schedule_queue.json`（`0600`）；既有 `0644` 檔案內容保留且權限收緊為 `0600`。
+## 4. 非功能需求 (NFR-01 ~ NFR-04)
 
-### AC-02
-- Given `LOCAL_BIN_DIR` 含指向 `<REPO_ROOT>/` 或 `~/.local-agent-up/` 之 `3` 個 symlink、外部 symlink 與 dangling symlink，且 `~/.local-agent-up/chrome-profile`、`schedule_queue.json`、`~/.cache/huggingface` 存在 -> When 執行 `./scripts/setup_mac.sh --skip-venv --cleanup-global` -> Then 結束碼為 `0`，僅刪除指向 `<REPO_ROOT>/` 或 `~/.local-agent-up/` 之 symlink，保留外部 symlink、`chrome-profile`、`schedule_queue.json` 與 `~/.cache/huggingface` 並於 stdout 明確提示保留 `chrome-profile` 與 `~/.cache/huggingface`。
-
-### AC-03
-- Given 未設定 `LOCAL_AGENT_HOME` -> When 執行 `./scripts/agy-daemon`、`./scripts/agy-local`、`./scripts/start_chrome.sh` -> Then 三者預設採 `$REPO_ROOT` / `.runtime/` / `.venv/` / `chrome-profile/` / `media_inbox/` / `config/settings.yaml`；`./scripts/agy-daemon up` 預設僅啟動 `llm`（`0` Chrome）；於 loopback 測試環境下 `./scripts/agy-local` 探測耗時 `<= 0.5s`，正確處理 HTTP `200` ok、`503`/`LOADING`（結束碼 `1`）、`unreachable`（結束碼 `1`）與畸形/缺欄 HTTP `200` `unhealthy`（結束碼 `1`）。
-
-### AC-04
-- Given 家目錄存在舊版 `~/.local-agent-up/config.yaml` -> When 呼叫 `load_config()` -> Then 僅載入 `<PROJECT_ROOT>/config/settings.yaml`（`LOCAL_AGENT_CONFIG` 缺檔亦回退至 `DEFAULT_CONFIG_PATH`）；`BrowserConfig.resolved_profile_dir`、`SocialConfig.resolved_media_inbox`、`SocialConfig.resolved_screenshots_dir`、`SchedulerConfig.resolved_queue_file`、`SchedulerConfig.resolved_pid_file`、`VerificationConfig.resolved_templates_dir`、`VerificationConfig.resolved_events_calendar_path` 皆依 `PROJECT_ROOT` 解析相對路徑；`LOCAL_AGENT_RUNTIME_DIR` 覆寫 `screenshots_dir`/`queue_file`/`pid_file`，`LOCAL_AGENT_DATA_DIR` 覆寫 `<data_dir>/{media_inbox,runtime/screenshots,runtime/schedule_queue.json,runtime/scheduler.pid,chrome-profile}`（並存時上述 `3` 項執行期路徑以 `LOCAL_AGENT_RUNTIME_DIR` 優先）。
-
-### AC-05
-- Given 系統提示詞超過 `cfg.bridge.max_system_chars` 且 `<mcp_servers>...</mcp_servers>` 分別位於「前綴內完整」「跨截斷點」「前綴外」 -> When 呼叫 `extract_system_text(body, cfg)` -> Then 皆保留恰好 `1` 份完整 `<mcp_servers>...</mcp_servers>` 區塊無斷裂標籤，且 `slim_footer` 保留 `"[Local Gemma 4 E4B Runtime Guidance]"`、列出 `social_inspect_media` 並含 `When calling call_mcp_tool, ALWAYS set ServerName="social_browser".`。
-
-### AC-06
-- Given 模型對 `10` 個已知工具呼叫 `call_mcp_tool` 且 `ServerName` 為錯誤／空值／非字串／遺失，並含 `1` 筆未知工具 `ServerName="other_srv"` 與 `1` 筆非 `dict` `args`／unhashable `ToolName` -> When 經 `openai_response_to_gemini()` 或 `sse_generator()`（含 `alt=sse` 與 `alt=json` fallback）轉換 -> Then 已知 `10` 工具統一正規化為 `"social_browser"`，未知工具維持 `"other_srv"`，異常型別原樣回傳不拋例外。
-
-### AC-07
-- Given `MediaGuard` 載入專案組態 -> When 傳入 `~/.local-agent-up/media_inbox/a.jpg` 或相對於 `<REPO_ROOT>/media_inbox/` 之 `../outside.jpg` -> Then 拋出 `GuardError`；`social_inspect_media` 純離線讀取 `./media_inbox/`（`0` Chrome，離線耗時 `<= 1.0s`）且 `gps_stripped=True`；CDP 未連線時 `social_read` 引導執行 `./scripts/agy-daemon up social`。
-
-### AC-08
-- Given 存在 stale PID 與個人 Chrome 程序 -> When 執行重複 `up`/`down`、`down chrome`、`>= 2` 寫入端併發寫入 `.runtime/schedule_queue.json`，並以無效或已使用之 `confirm_token` 呼叫 `social_publish_staged` -> Then stale PID 清除、`up`/`down` 結束碼 `0`、個人 Chrome 零訊號、佇列維持 `fcntl.flock` 與 `0600`、MCP 為 `10 <= 10` 工具（單描述 `<= 320` 字元），且無效／重複使用之 `confirm_token` 被明確拒絕。
-
-### AC-09
-- Given 檢視 `5` 份文件與 Prompt（排除明確標記棄用／遷移之說明文字） -> When 逐檔核對 -> Then `AGENTS.md` 含 `./scripts/agy-local`、`./media_inbox/`、`ServerName="social_browser"` 與路線圖紀律且無有效 `~/.local-agent-up/` 或 `~/.local/bin/` 指令；`README.md` 與 `docs/06_deployment_guide.md` 含 `./scripts/setup_mac.sh`（`--cleanup-global`）、`./scripts/agy-daemon`、`./scripts/agy-local`、`./media_inbox/`、`.agents/mcp_config.json`、`5` allow / `5` ask（含 `social_inspect_media`）、`ServerName="social_browser"` 與安全手動 `chrome-profile` 遷移說明；`.agents/skills/social-browser/SKILL.md` 含 `./scripts/agy-daemon`、`./media_inbox/`、`social_inspect_media`、`ServerName="social_browser"`；`templates/ig_cosplay_event_post_prompt.md` 含 `./media_inbox/`、`social_inspect_media`、`ServerName="social_browser"`。
-
-## 3. 七大類邊界條件 (`EC-01` ~ `EC-16`)
-
-### EC-01
-- [空值／缺失] 未設定 `LOCAL_AGENT_HOME` 時自動解析為 `$REPO_ROOT`，建立 `~/.local-agent-up/` 次數為 `0`。
-
-### EC-02
-- [空值／缺失] `.runtime/` 或 `.runtime/schedule_queue.json` 缺失時自動建立並強制 `0600`。
-
-### EC-03
-- [極大值／溢位] 服務啟動逾時（`llama` `90s` / `bridge` `15s` / `chrome` `15s` / `scheduler` `10s`）回傳非零碼與 `$RUNTIME_DIR/logs/<svc>.log` 路徑。
-
-### EC-04
-- [極大值／溢位] 截圖與日誌集中寫入 `<REPO_ROOT>/.runtime/` 且列於 `.gitignore`，不產生未追蹤 Git 執行期檔。
-
-### EC-05
-- [非法格式] 非法 `agy-daemon` 子指令或服務目標回傳非零碼，並輸出含 `./scripts/agy-daemon` 與 `"agy-daemon up"` 之 Usage。
-
-### EC-06
-- [非法格式] 傳入 `./media_inbox/` 以外路徑（含 `~/.local-agent-up/media_inbox/` 或相對 `media_inbox/` 之 `../outside.jpg`）時，`MediaGuard` 拋出 `GuardError`。
-
-### EC-07
-- [逾時／斷線] `llama` 回傳 HTTP `503`（或 `loading`）時，`./scripts/agy-local` 於 loopback 環境 `<= 0.5s` 輸出 `LOADING` 並以結束碼 `1` 退出（`0` Chrome）。
-
-### EC-08
-- [逾時／斷線] `social` 未啟動（CDP 無法連線）時，`social_read` 提示執行 `./scripts/agy-daemon up social`；`social_inspect_media` 離線（`0` Chrome）正常執行。
-
-### EC-09
-- [資料遺失／損毀] `.runtime/*.pid` 殘留 stale PID 時自動清除，不影響 `up`、`down`、`status`。
-
-### EC-10
-- [資料遺失／損毀] 重跑 `./scripts/setup_mac.sh`（含 `--skip-venv` 或經 `install_global.sh` 轉呼）時，`100%` 保留既有 `chrome-profile/`、`media_inbox/`、`schedule_queue.json`、`config/settings.yaml` 內容。
-
-### EC-11
-- [併發／冪等] 重複執行 `./scripts/agy-daemon up` / `down` 維持 `100%` 冪等（結束碼 `0`，不重複啟動程序）。
-
-### EC-12
-- [併發／冪等] `>= 2` 寫入端（專案 `.venv` MCP 與 `scheduler`）併發讀寫 `.runtime/schedule_queue.json` 維持 `fcntl.flock` 互斥與權限 `0600`。
-
-### EC-13
-- [權限／風控] `down chrome` 嚴格比對 `--user-data-dir=<resolved CHROME_PROFILE_DIR>`，絕不誤殺個人 Chrome。
-
-### EC-14
-- [權限／風控] `.runtime/agy-local-settings.json`（`0600`）之 `permissions.allow` 必精確含 `mcp(social_browser/social_read)`、`mcp(social_browser/social_inspect_media)`、`mcp(social_browser/browser_open)`、`mcp(social_browser/browser_snapshot)`、`mcp(social_browser/browser_screenshot)`；`permissions.ask` 必精確含 `mcp(social_browser/browser_act)`、`mcp(social_browser/browser_upload)`、`mcp(social_browser/social_stage_post)`、`mcp(social_browser/social_publish_staged)`、`mcp(social_browser/social_schedule_manage)`；維持 `10 <= 10` 工具（單描述 `<= 320` 字元）與兩階段 `confirm_token`（拒絕無效／重用 token）。
-
-### EC-15
-- [權限／風控] 系統提示詞超過 `cfg.bridge.max_system_chars` 截斷時 `100%` 保留恰好 `1` 份完整 `<mcp_servers>...</mcp_servers>` 區塊無斷裂標籤，`slim_footer` 保留 `"[Local Gemma 4 E4B Runtime Guidance]"`、列出 `social_inspect_media` 並載明 `When calling call_mcp_tool, ALWAYS set ServerName="social_browser".`。
-
-### EC-16
-- [權限／風控] 對已知 `10` 工具誤傳無效／空值／非字串／遺失 `ServerName` 時，非串流與串流（含 `alt != "sse"` fallback）皆修正為 `"social_browser"`；未知工具 `ServerName` 與異常型別參數（非 `dict` `args`／unhashable `ToolName`）保持原樣不誤改、不拋例外。
-
-## 4. 非功能需求 (`NFR-01` ~ `NFR-05`)
-
-### NFR-01
-- 執行專案初始化與 `--cleanup-global` 後，寫入 `~/.local-agent-up/`、`~/.local/bin/`、`~/.gemini/config/mcp_config.json`、`~/.gemini/skills/` 之檔案數固定為 `0`；全部執行期狀態嚴格自包含於 `<REPO_ROOT>`。
-
-### NFR-02
-- 於 loopback／離線測試環境下，`./scripts/agy-local` 唯讀健康預檢耗時 `<= 0.5s` 且 `0` 非預期 Chrome 啟動；`social_inspect_media` 離線執行耗時 `<= 1.0s` 且 `0` Chrome 啟動。
-
-### NFR-03
-- 全專案行覆蓋率 `>= 80%`、核心模組（`src/social/`、`src/scheduler/`、`src/browser/guards.py`）`>= 90%`、**16 項邊界條件對應率 `100%`**。
-
-### NFR-04
-- Stage 4 資安掃描結果為 `0` Secrets、`0` Critical / High / Medium 弱點、`0` `.security-allowlist.yml` 豁免。
-
-### NFR-05
-- Stage 5 實測專案 `.venv` 連續 `3` 次 `8080` / `8090` HTTP `200 OK`、連續 `3` 次 `10` 工具 MCP stdio 交握，並驗證 `social_inspect_media` 直接讀取 `./media_inbox/` 零權限阻擋通過。
+- **NFR-01**: MCP 總工具數 `==10`（`<=10`），單工具描述 `<=320` 字；`social_inspect_media` 預設 `auto_search_ig=False` 維持離線唯讀。
+- **NFR-02**: Stage 5 實機對已登入 JA IG 執行 `social_read(target="session")` 回 `authenticated`、`social_read(target="inbox_search:乙醚")` 回候選或 `no_results`（非 `unknown_state`），並針對 `./media_inbox/乙醚/{1,2,3}` 產出 3 批離線草稿。
+- **NFR-03**: 全專案行覆蓋率 `>=80%`、核心模組 `>=90%`、`EC-01`~`EC-16` 映射 `100%`、R3 雙跑 `0` Flaky。
+- **NFR-04**: Stage 4 掃描 `0` Secrets / `0` Critical-High-Medium / `0` 豁免。

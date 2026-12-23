@@ -1,6 +1,6 @@
 {
   "schema_version": "2.0",
-  "project_version": "v0.6.1",
+  "project_version": "v0.6.2",
   "execution_mode": "FULL_AUTO",
   "current_stage": "STAGE_2",
   "human_gates": {
@@ -9,87 +9,83 @@
   },
   "tasks": [
     {
-      "task_id": "T-611",
+      "task_id": "T-621",
       "stage": "STAGE_2",
-      "title": "Converge agy-daemon, agy-local, and start_chrome.sh defaults to project root",
+      "title": "Fix JA IG sidebar exact create selector svg[aria-label='投稿'] with direct modal and submenu handling",
       "worker_role": "W3_CODER",
       "depends_on": [],
       "required_checkpoints": ["CP-1"],
       "isolation": {
         "mode": "GIT_WORKTREE",
         "allowed_paths": [
-          "scripts/agy-daemon",
-          "scripts/agy-local",
-          "scripts/start_chrome.sh"
+          "src/platforms/instagram.py"
         ],
         "forbidden_paths": []
       },
       "spec_refs": {
-        "fr_ids": [],
-        "ac_ids": ["AC-03", "AC-07", "AC-08"],
-        "ec_ids": ["EC-01", "EC-02", "EC-05"],
-        "nfr_ids": []
+        "fr_ids": ["FR-01"],
+        "ac_ids": ["AC-01", "AC-02"],
+        "ec_ids": ["EC-08", "EC-13"],
+        "nfr_ids": ["NFR-02"]
       },
-      "verification_cmd": "bash -n scripts/agy-daemon scripts/agy-local scripts/start_chrome.sh && grep -Fq '.runtime' scripts/agy-daemon && grep -Fq '.venv/bin/python' scripts/agy-daemon && grep -Fq 'LOCAL_AGENT_SETTINGS' scripts/agy-local && grep -Fq 'agy-local-settings.json' scripts/agy-local && grep -Fq 'LOCAL_AGENT_RUNTIME_DIR' scripts/start_chrome.sh && grep -Fq 'chrome-profile' scripts/start_chrome.sh"
+      "verification_cmd": "/Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m py_compile src/platforms/instagram.py && /Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m pytest tests/test_ig_japanese_and_collab.py tests/test_ig_mentions_and_schedule.py -q"
     },
     {
-      "task_id": "T-612",
+      "task_id": "T-622",
       "stage": "STAGE_2",
-      "title": "Remove global install, add social_inspect_media allowlist, fix config.py and gemini_bridge ServerName",
+      "title": "Implement offline draft_builder, two-tier batch_meta.yaml loader, known_handles example, and agent_core prompt sync",
       "worker_role": "W3_CODER",
       "depends_on": [],
       "required_checkpoints": ["CP-1"],
       "isolation": {
         "mode": "GIT_WORKTREE",
         "allowed_paths": [
-          "scripts/install_global.sh",
-          "scripts/setup_mac.sh",
-          "config/settings.yaml",
-          "src/config.py",
-          "src/gemini_bridge.py"
+          "src/social/draft_builder.py",
+          "src/social/inbox_discovery.py",
+          "config/known_handles.yaml.example",
+          "src/agent_core.py"
         ],
         "forbidden_paths": []
       },
       "spec_refs": {
-        "fr_ids": [],
-        "ac_ids": ["AC-01", "AC-02", "AC-05", "AC-06"],
-        "ec_ids": [],
+        "fr_ids": ["FR-02", "FR-04"],
+        "ac_ids": ["AC-03", "AC-04", "AC-05", "AC-08"],
+        "ec_ids": ["EC-01", "EC-02", "EC-03", "EC-04", "EC-05", "EC-06", "EC-09", "EC-10", "EC-11", "EC-14", "EC-15", "EC-16"],
         "nfr_ids": []
       },
-      "verification_cmd": "bash -n scripts/setup_mac.sh scripts/install_global.sh && /Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m py_compile src/config.py src/gemini_bridge.py && /Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m pytest tests/test_guards_and_bridge.py -q"
+      "verification_cmd": "/Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m py_compile src/social/draft_builder.py src/social/inbox_discovery.py src/agent_core.py && /Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m pytest tests/test_v06_exif_inbox_autotag.py tests/test_template_engine.py tests/test_caption_builder.py -q"
     },
     {
-      "task_id": "T-613",
+      "task_id": "T-623",
       "stage": "STAGE_2",
-      "title": "Sync AGENTS.md, README, deployment guide, SKILL.md, and prompt template to project-scoped paths",
+      "title": "Integrate draft preview and dry_run into existing 10 MCP tools and sync docs and prompt template",
       "worker_role": "W3_CODER",
-      "depends_on": ["T-611", "T-612"],
+      "depends_on": ["T-621", "T-622"],
       "required_checkpoints": ["CP-1"],
       "isolation": {
         "mode": "GIT_WORKTREE",
         "allowed_paths": [
-          "AGENTS.md",
+          "src/mcp_social_server.py",
           "README.md",
-          "docs/06_deployment_guide.md",
           ".agents/skills/social-browser/SKILL.md",
           "templates/ig_cosplay_event_post_prompt.md"
         ],
         "forbidden_paths": []
       },
       "spec_refs": {
-        "fr_ids": ["FR-05"],
-        "ac_ids": ["AC-09"],
-        "ec_ids": [],
-        "nfr_ids": []
+        "fr_ids": ["FR-03", "FR-05"],
+        "ac_ids": ["AC-06", "AC-07", "AC-08"],
+        "ec_ids": ["EC-03", "EC-04", "EC-05", "EC-06", "EC-07", "EC-12", "EC-13", "EC-14", "EC-16"],
+        "nfr_ids": ["NFR-01"]
       },
-      "verification_cmd": "grep -Fq './scripts/agy-daemon' README.md && grep -Fq './scripts/agy-local' AGENTS.md && grep -Fq 'social_inspect_media' .agents/skills/social-browser/SKILL.md && grep -Fq 'social_browser' docs/06_deployment_guide.md && grep -Fq './media_inbox/' templates/ig_cosplay_event_post_prompt.md"
+      "verification_cmd": "/Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m py_compile src/mcp_social_server.py && /Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m pytest tests/test_guards_and_bridge.py tests/test_mcp_schedule_tools.py tests/test_mcp_v03_template_verify.py -q"
     },
     {
-      "task_id": "T-614",
+      "task_id": "T-624",
       "stage": "STAGE_2",
       "title": "Automated Gate 2 alignment review by clean W4 reviewer",
       "worker_role": "W4_REVIEWER_TESTER",
-      "depends_on": ["T-613"],
+      "depends_on": ["T-623"],
       "required_checkpoints": ["CP-1"],
       "isolation": {
         "mode": "MAIN_READ_ONLY",
@@ -101,35 +97,34 @@
       },
       "spec_refs": {
         "fr_ids": ["FR-01", "FR-02", "FR-03", "FR-04", "FR-05"],
-        "ac_ids": ["AC-01", "AC-02", "AC-03", "AC-04", "AC-05", "AC-06", "AC-07", "AC-08", "AC-09"],
+        "ac_ids": ["AC-01", "AC-02", "AC-03", "AC-04", "AC-05", "AC-06", "AC-07", "AC-08"],
         "ec_ids": ["EC-01", "EC-02", "EC-03", "EC-04", "EC-05", "EC-06", "EC-07", "EC-08", "EC-09", "EC-10", "EC-11", "EC-12", "EC-13", "EC-14", "EC-15", "EC-16"],
-        "nfr_ids": ["NFR-01", "NFR-02", "NFR-03", "NFR-04", "NFR-05"]
+        "nfr_ids": ["NFR-01", "NFR-02", "NFR-03", "NFR-04"]
       },
       "verification_cmd": "/Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -c \"import json; d=json.load(open('.scratch/review/stage2_gate_result.json')); assert d['verdict']=='PASS'\""
     },
     {
-      "task_id": "T-615",
+      "task_id": "T-625",
       "stage": "STAGE_3A",
-      "title": "Update native daemon CLI and guards/bridge tests plus test plan for v0.6.1 EC-01..EC-16",
+      "title": "Add isolated EC-01..EC-16 tests for JA sidebar and offline draft builder plus update test plan",
       "worker_role": "W4_REVIEWER_TESTER",
-      "depends_on": ["T-614"],
+      "depends_on": ["T-624"],
       "required_checkpoints": ["CP-2"],
       "isolation": {
         "mode": "MAIN_READ_ONLY",
         "allowed_paths": [
-          "tests/test_native_daemon_cli.py",
-          "tests/test_guards_and_bridge.py",
+          "tests/test_v062_draft_and_ja_nav.py",
           "docs/03_test_plan.md"
         ],
         "forbidden_paths": []
       },
       "spec_refs": {
         "fr_ids": ["FR-01", "FR-02", "FR-03", "FR-04", "FR-05"],
-        "ac_ids": ["AC-01", "AC-02", "AC-03", "AC-04", "AC-05", "AC-06", "AC-07", "AC-08", "AC-09"],
+        "ac_ids": ["AC-01", "AC-02", "AC-03", "AC-04", "AC-05", "AC-06", "AC-07", "AC-08"],
         "ec_ids": ["EC-01", "EC-02", "EC-03", "EC-04", "EC-05", "EC-06", "EC-07", "EC-08", "EC-09", "EC-10", "EC-11", "EC-12", "EC-13", "EC-14", "EC-15", "EC-16"],
-        "nfr_ids": ["NFR-01", "NFR-02", "NFR-03", "NFR-04", "NFR-05"]
+        "nfr_ids": ["NFR-01", "NFR-02", "NFR-03", "NFR-04"]
       },
-      "verification_cmd": "/Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m pytest tests/test_native_daemon_cli.py tests/test_guards_and_bridge.py -q"
+      "verification_cmd": "/Users/yaru/Desktop/side-project/local-agent-up/.venv/bin/python -m pytest tests/test_v062_draft_and_ja_nav.py -q"
     }
   ]
 }
