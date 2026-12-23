@@ -8,6 +8,8 @@
 
 | 版本 | 規劃主題 | 狀態 | 備註 / 恢復點 |
 | :--- | :--- | :--- | :--- |
+| **`v0.10.0`** | **選配官方 `chrome-devtools-mcp` 開發／除錯伴生掛載（共掛 `127.0.0.1:9222`）** | `ROADMAP` | 僅於開發／IG 改版排錯／Web UI（`:8095`）前端除錯按需啟用（`--browserUrl=http://127.0.0.1:9222 --no-usage-statistics --no-performance-crux`，選配 `--slim`）；**絕不取代 `social_browser` 或灌入 Gemma 4 E4B 預設 10 工具預算** |
+| **`v0.9.0`** | **互動式 Coser 與作品標籤記憶庫（`known_handles.local.yaml` ＋ `hashtag_presets.local.yaml`）** | `ROADMAP` | 審閱 Web UI（`:8095`）一鍵記憶 `coser_handle`/別名與作品標籤組（`flock`+`0600`+`.gitignore`），離線草稿自動命中帶出建議值（維持 `needs_confirm=true`、零雲端同步、維持 `10 <= 10` MCP 工具） |
 | **`v0.8.0`** | **Gemma 4 E4B 視覺輔助選圖、首圖排序與角色／作品 `extra_hashtags` 建議** | `ROADMAP` | 本機視覺模型唯讀分析 `./media_inbox/` 圖片，於草稿輸出建議首圖排序與候選 `extra_hashtags`（不直接覆寫、須人工確認） |
 | **`v0.7.0`** | **本機輕量審閱 Web UI（`127.0.0.1:8095`）暨 SHA-256 防重發歷史帳本** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（最終 commit/push 依規範暫緩待人類檢閱；SHA-256 只讀集合指紋、`flock`+`0600` `.runtime/publish_history.json`、FastAPI `:8095` + `0600` `ui.token` + `401/403` CSRF + `MediaGuard` GPS 脫敏縮圖 + 兩階段 `confirm_token`、維持 `10` 工具 / 最大描述 `195` 字、Stage 3B 覆蓋率 `90.66%` / Exit `0`、Stage 4 Exit `0`、Stage 5 實測 3x `/health 200` + 原檔 SHA-256 零異動） |
 | **`v0.6.3`** | **維運穩定度強化：Chrome 孤兒 PID 自癒、IG UI Selector 健康巡檢與 2027 場次日曆** | `ROADMAP` | 自動同步／清理脫鉤的專用 `chrome-profile` 孤兒 PID（解決 `chrome.pid` 遺失誤判 `STOPPED`）、唯讀巡檢 EN/ZH-TW/JA 側欄與 Modal selector 漂移告警、補齊 2027 台灣場次日曆（FF/CWT/PF/CCF） |
@@ -21,10 +23,74 @@
 | **`v0.2.0`** | IG 排程發文、Hashtag 正規化與內文 `@` 標註 | `COMPLETED` | 已通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（`cp/CP-5-20261216_012442`） |
 
 ```text
-  [v0.6.1 COMPLETED] ──► [v0.6.2 COMPLETED] ──► [v0.6.3 ROADMAP] ──► [v0.7.0 COMPLETED] ──► [v0.8.0 ROADMAP]
-   專案自包含+ServerName  JA側欄+離線草稿     PID自癒+巡檢+2027    Web UI(:8095)+防重發  Gemma4視覺選圖/標籤
+  [v0.6.1 COMPLETED] ──► [v0.6.2 COMPLETED] ──► [v0.6.3 ROADMAP] ──► [v0.7.0 COMPLETED] ──► [v0.8.0 ROADMAP] ──► [v0.9.0 ROADMAP] ──► [v0.10.0 ROADMAP]
+   專案自包含+ServerName  JA側欄+離線草稿     PID自癒+巡檢+2027    Web UI(:8095)+防重發  Gemma4視覺選圖/標籤  Coser/標籤記憶庫   DevTools除錯伴生
    排程/9工具   範本/EXIF     容器化(封存)         原生Metal    EXIF MCP+自動標記      取消全域安裝+專案自包含+權限白名單
 ```
+
+---
+
+## `[v0.10.0]` 選配官方 `chrome-devtools-mcp` 開發／除錯伴生掛載規劃（Roadmap）
+
+> **可行性結論：部分可行（僅適合「開發／除錯伴生軌」，絕不取代 `social_browser`）**。
+> - **環境已就緒**：本機已具備 Node.js `v22.23.4` 與 `npx 10.9.9`（滿足 Node.js >= 20 LTS），且支援 `--browserUrl=http://127.0.0.1:9222` 直接共掛既有專用 `chrome-profile`。
+> - **不可取代 `social_browser` 之硬限制**：(1) 完整模式暴露 `30–60` 個工具，會撐爆 `Gemma 4 E4B` 的 `10` 工具預算與 `max_tools: 12` 視窗（即使 `--slim` 僅剩 `navigate/evaluate/screenshot` 3 工具也缺 IG 上傳／EXIF／草稿能力）；(2) 缺乏 `DomainGuard`、`MediaGuard` 與兩階段 `confirm_token` 安全護欄；(3) 不具 EXIF、場次日曆、防重發帳本與兩段式發文流程。
+
+```text
+  ┌─ [日常發佈軌 — 預設] ──────────────────────────────────────────────────┐
+  │  Gemma 4 E4B / agy-local ──► social_browser (10 工具, Domain/MediaGuard)│
+  └──────────────────────────────────┬────────────────────────────────────┘
+                                     ▼ (共用 127.0.0.1:9222 專用 chrome-profile)
+                            [Visible Chrome CDP]
+                                     ▲
+  ┌─ [開發／除錯軌 — 按需選配] ───────┴────────────────────────────────────┐
+  │  高階雲端模型 / 工程排錯 ──► chrome-devtools-mcp (--browserUrl + 禁遙測) │
+  │                              (IG 改版 Selector / Network / :8095 前端)  │
+  └───────────────────────────────────────────────────────────────────────┘
+```
+
+- **核心範圍（暫定，啟動 Stage 1 前再以 `/grill-me` 細化）**：
+  - **選配 MCP 範本與前置檢查（`.agents/mcp_devtools.example.json`, `scripts/agy-daemon`）**：
+    - 提供專案內範本：透過 `npx -y chrome-devtools-mcp@latest --browserUrl=http://127.0.0.1:9222 --no-usage-statistics --no-performance-crux` 掛載既有專用 Chrome（另註明 `--slim` 低 Token 模式供輕量排查）。
+    - 於 `./scripts/agy-daemon` 加入選配 `Node.js >= 20 LTS` 健檢（未安裝不阻斷日常 `social_browser` 運作）。
+  - **嚴格隔離 `Gemma 4 E4B` 預設工具預算**：
+    - 絕不預設載入 `.runtime/agy-local-settings.json` 白名單；`social_browser` 維持嚴格 **`10 <= 10` MCP 工具**與 5 allow / 5 ask 權限邊界。
+  - **雙場景除錯 Runbook**：
+    - **IG 前端改版排錯**：結合 `take_snapshot`、`list_console_messages`、`list_network_requests` 快速定位新語系／新版側欄與 Modal selector 漂移，反哺 `src/platforms/instagram.py` 與 `v0.6.3` Selector 巡檢。
+    - **本機審閱 Web UI（`127.0.0.1:8095`）除錯**：診斷前端排版、JS 錯誤、縮圖載入與 `ui.token` / CSRF `401/403` 請求細節。
+  - **資安與隱私紅線**：
+    - 強制啟用 `--no-usage-statistics` 與 `--no-performance-crux`（零遙測與零 CrUX URL 外傳）。
+    - 僅允許連接 loopback `http://127.0.0.1:9222` 專用 `chrome-profile`，**嚴禁使用 `--autoConnect` 誤掛個人日常 Chrome**。
+    - 對 `evaluate_script` 維持顯式核准門檻（不可無人值守任意注入 JS）。
+
+---
+
+## `[v0.9.0]` 互動式 Coser 與作品標籤記憶庫規劃（Roadmap）
+
+> 定位：承接 `v0.7.0` 審閱面板與 `v0.8.0` 視覺建議，將人工確認後的 `coser_handle`、別名與作品／場次常用標籤組沉澱為本機記憶庫；所有自動命中結果皆標示 `needs_confirm=true`，**絕不未經確認寫入最終貼文或自動發佈**。
+
+```text
+  [Web UI :8095 審閱確認後]
+    ├─ 點「記住 Coser」──► POST /api/memory/handles  ──► config/known_handles.local.yaml   (0600 + flock, gitignored)
+    └─ 點「存標籤組」  ──► POST /api/memory/presets  ──► config/hashtag_presets.local.yaml (0600 + flock, gitignored)
+                                                               │
+                                                               ▼ (下次掃描 ./media_inbox/<子目錄>/)
+  [inbox_discovery.py + draft_builder.py]
+    └─ 自動命中 ➔ 帶出 suggested_coser_handle + suggested_hashtags (維持 needs_confirm=true，不自動定案)
+```
+
+- **核心範圍（暫定，啟動 Stage 1 前再以 `/grill-me` 細化）**：
+  - **本機記憶庫原子讀寫層（新增 `src/social/memory_store.py`）**：
+    - 採 `fcntl.flock` ＋ `umask 077`（`0600`）原子寫入，單檔 `<= 64KB`，`yaml.safe_load` / `safe_dump`，阻擋 `..` 與 symlink 逃逸。
+    - `config/known_handles.local.yaml`（向下相容 `config/known_handles.yaml.example`，新增選填 `default_hashtags: list[str]`）與 `config/hashtag_presets.local.yaml`（`presets.<preset_id>.{title, tags}`）；兩檔均列 `.gitignore`，絕不寫入 `*.example`。
+  - **掃描與草稿引擎自動帶出（`src/social/inbox_discovery.py`, `src/social/draft_builder.py`）**：
+    - `match_known_handles()` 命中時同步回傳 `default_hashtags`。
+    - `build_batch_draft()` 填入 `suggested_hashtags`（維持 `needs_confirm=true`、`ready_to_stage=false`，合併後仍嚴守 `<= 30` 標籤與 `<= 2200` 字上限，原始照片零異動）。
+  - **Web UI 互動式記憶 API（`src/ui/app.py`, `src/ui/templates/index.html`）**：
+    - 新增受 `ui.token` ＋ `Host/Origin` CSRF 保護之 loopback API：`GET/POST /api/memory/handles` 與 `GET/POST/DELETE /api/memory/presets`，支援一鍵記憶 Coser／別名與一鍵勾選套用標籤組。
+  - **工具預算、資安與測試防線（`tests/test_v090_memory_store.py`）**：
+    - 嚴守 `10 <= 10` MCP 工具預算與全程 `127.0.0.1` 本機離線（零雲端同步）。
+    - 驗證非法 `@handle`／路徑逃逸拒寫、`flock` 併發與 `0600` 權限、舊版無 `default_hashtags` 向下相容、`<= 30` 標籤上限及未授權 `401/403`。
 
 ---
 
