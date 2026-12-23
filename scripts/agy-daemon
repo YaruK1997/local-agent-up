@@ -31,11 +31,15 @@ BRIDGE_HOST="${BRIDGE_HOST:-127.0.0.1}"
 BRIDGE_PORT="${BRIDGE_PORT:-8090}"
 CHROME_CDP_HOST="${CHROME_CDP_HOST:-127.0.0.1}"
 CHROME_CDP_PORT="${CHROME_CDP_PORT:-9222}"
+UI_HOST="${UI_HOST:-127.0.0.1}"
+UI_PORT="${UI_PORT:-8095}"
+UI_TOKEN_FILE="${RUNTIME_DIR}/ui.token"
 
 LLAMA_START_TIMEOUT="${LLAMA_START_TIMEOUT:-90}"
 BRIDGE_START_TIMEOUT="${BRIDGE_START_TIMEOUT:-15}"
 CHROME_START_TIMEOUT="${CHROME_START_TIMEOUT:-15}"
 SCHEDULER_START_TIMEOUT="${SCHEDULER_START_TIMEOUT:-10}"
+UI_START_TIMEOUT="${UI_START_TIMEOUT:-15}"
 DAEMON_STOP_TIMEOUT="${DAEMON_STOP_TIMEOUT:-5}"
 
 export LOCAL_AGENT_HOME
@@ -45,7 +49,7 @@ export LOCAL_AGENT_MEDIA_INBOX="$MEDIA_INBOX_DIR"
 export LOCAL_AGENT_SETTINGS="$SETTINGS_FILE"
 export LOCAL_AGENT_VENV_PYTHON="$VENV_PYTHON"
 export CHROME_PROFILE_DIR
-export LLAMA_HOST LLAMA_PORT BRIDGE_HOST BRIDGE_PORT CHROME_CDP_HOST CHROME_CDP_PORT
+export LLAMA_HOST LLAMA_PORT BRIDGE_HOST BRIDGE_PORT CHROME_CDP_HOST CHROME_CDP_PORT UI_HOST UI_PORT
 
 usage() {
   cat <<'EOF'
@@ -56,25 +60,27 @@ Commands:
   down [target]            Stop native daemon services gracefully (default: all)
   restart [target]         Restart native daemon services (default: llm)
   status                   Show service PID/status, port health, and queue permissions
-  logs [service] [args...] Show logs (service: llama|bridge|chrome|scheduler|all; default: bridge)
+  logs [service] [args...] Show logs (service: llama|bridge|chrome|scheduler|ui|all; default: bridge)
   mcp                      Exec stdio MCP social server (zero stdout noise)
   help, -h, --help         Show this help message
 
 Targets (up / down / restart):
-  llm        LLM stack (llama + bridge; zero Chrome windows)
+  llm        LLM stack (llama + bridge; zero Chrome, zero UI)
   social     Social browser stack (chrome + scheduler)
-  all        All services (llama + bridge + chrome + scheduler)
+  ui         Local review Web UI only (127.0.0.1:8095; on-demand)
+  all        up: llama+bridge+chrome+scheduler | down: stops ui as well
   llama      llama-server only
   bridge     gemini_bridge only
   chrome     dedicated Chrome CDP only
   scheduler  local schedule worker only
 
 Examples:
-  ./scripts/agy-daemon up llm      # Start llama + bridge (0 Chrome)
+  ./scripts/agy-daemon up llm      # Start llama + bridge (0 Chrome, 0 UI)
   ./scripts/agy-daemon up social   # Start dedicated Chrome + scheduler
-  ./scripts/agy-daemon status      # Show service status and .runtime/schedule_queue.json mode
+  ./scripts/agy-daemon up ui       # Start local review Web UI (127.0.0.1:8095)
+  ./scripts/agy-daemon status      # Show service status and runtime file modes
   ./scripts/agy-local              # Launch agy CLI against local bridge (media: ./media_inbox)
-  ./scripts/agy-daemon down        # Stop all services gracefully
+  ./scripts/agy-daemon down        # Stop all services (including ui) gracefully
 
 Environment:
   LOCAL_AGENT_HOME         Base project directory (default: $REPO_ROOT)
@@ -87,26 +93,51 @@ Environment:
   LLAMA_HOST / LLAMA_PORT  llama-server bind host/port (default: 127.0.0.1:8080)
   BRIDGE_HOST / BRIDGE_PORT bridge bind host/port (default: 127.0.0.1:8090)
   CHROME_CDP_HOST / PORT   Chrome CDP host/port (default: 127.0.0.1:9222)
+  UI_HOST / UI_PORT        Local review Web UI host/port (loopback only; default: 127.0.0.1:8095)
   LLAMA_START_TIMEOUT      Startup wait seconds for llama (default: 90)
   BRIDGE_START_TIMEOUT     Startup wait seconds for bridge (default: 15)
   CHROME_START_TIMEOUT     Startup wait seconds for chrome (default: 15)
   SCHEDULER_START_TIMEOUT  Startup wait seconds for scheduler (default: 10)
+  UI_START_TIMEOUT         Startup wait seconds for ui (default: 15)
   DAEMON_STOP_TIMEOUT      Graceful SIGTERM wait seconds (default: 5)
 EOF
 }
 
 is_valid_target() {
   case "${1:-}" in
-    llm|social|all|llama|bridge|chrome|scheduler) return 0 ;;
+    llm|social|ui|all|llama|bridge|chrome|scheduler) return 0 ;;
     *) return 1 ;;
   esac
 }
 
 is_valid_log_service() {
   case "${1:-}" in
-    llama|bridge|chrome|scheduler|all) return 0 ;;
+    llama|bridge|chrome|scheduler|ui|all) return 0 ;;
     *) return 1 ;;
   esac
+}
+
+is_loopback_host() {
+  local host="${1:-}"
+  case "$host" in
+    127.0.0.1|localhost|::1|\[::1\]) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+format_host_for_url() {
+  local host="${1:-}"
+  host="${host#[}"
+  host="${host%]}"
+  if [[ "$host" == *:* ]]; then
+    printf '[%s]' "$host"
+  else
+    printf '%s' "$host"
+  fi
+}
+
+ui_base_url() {
+  printf 'http://%s:%s' "$(format_host_for_url "$UI_HOST")" "$UI_PORT"
 }
 
 init_runtime() {
@@ -243,6 +274,10 @@ is_service_endpoint_ready() {
       ;;
     scheduler)
       get_running_pid scheduler >/dev/null 2>&1
+      ;;
+    ui)
+      code="$(http_status "$(ui_base_url)/health" 1)"
+      [[ "$code" == "200" ]]
       ;;
     *)
       return 1
@@ -470,12 +505,65 @@ start_scheduler() {
   return 1
 }
 
+start_ui() {
+  local pf lf pid url
+  pf="$(pid_file_for ui)"
+  lf="$(log_file_for ui)"
+  url="$(ui_base_url)/health"
+
+  if ! is_loopback_host "$UI_HOST"; then
+    echo "ERROR: [ui] Refusing to bind non-loopback UI_HOST='$UI_HOST' (allowed: 127.0.0.1, localhost, ::1)." >&2
+    return 1
+  fi
+
+  if pid="$(get_running_pid ui)"; then
+    echo "[ui] Already running (PID $pid)."
+    return 0
+  fi
+  if is_service_endpoint_ready ui; then
+    echo "[ui] Already running ($url is healthy)."
+    return 0
+  fi
+
+  if [[ -n "${UI_START_SCRIPT:-}" ]]; then
+    if [[ ! -x "$UI_START_SCRIPT" ]]; then
+      echo "ERROR: [ui] UI_START_SCRIPT is not executable: $UI_START_SCRIPT" >&2
+      return 1
+    fi
+    echo "[ui] Starting via $UI_START_SCRIPT (log: $lf)..."
+    nohup "$UI_START_SCRIPT" >>"$lf" 2>&1 </dev/null &
+    pid=$!
+  elif [[ -x "$VENV_PYTHON" ]]; then
+    local bind_host="${UI_HOST#[}"
+    bind_host="${bind_host%]}"
+    echo "[ui] Starting via $VENV_PYTHON -m uvicorn src.ui.app:create_app --factory --host $bind_host --port $UI_PORT (log: $lf)..."
+    (
+      cd "$REPO_ROOT" || exit 1
+      exec nohup "$VENV_PYTHON" -m uvicorn src.ui.app:create_app --factory --host "$bind_host" --port "$UI_PORT" >>"$lf" 2>&1 </dev/null
+    ) &
+    pid=$!
+  else
+    echo "ERROR: [ui] Python interpreter not found or not executable at: $VENV_PYTHON" >&2
+    return 1
+  fi
+
+  printf '%s\n' "$pid" > "$pf"
+
+  if ! wait_for_http_service ui "$pid" "$UI_START_TIMEOUT" "$url" "$lf"; then
+    stop_pid_gracefully ui "$pid"
+    rm -f "$pf" "$UI_TOKEN_FILE"
+    return 1
+  fi
+  echo "[ui] Ready (PID $pid, $url)."
+}
+
 start_one() {
   case "$1" in
     llama)     start_llama ;;
     bridge)    start_bridge ;;
     chrome)    start_chrome ;;
     scheduler) start_scheduler ;;
+    ui)        start_ui ;;
     *)
       echo "ERROR: Unknown service '$1'." >&2
       return 2
@@ -578,12 +666,18 @@ stop_one() {
 
   if [[ -z "$pid" ]] || ! is_pid_alive "$pid"; then
     rm -f "$pf"
+    if [[ "$svc" == "ui" ]]; then
+      rm -f "$UI_TOKEN_FILE"
+    fi
     echo "[$svc] Already stopped."
     return 0
   fi
 
   stop_pid_gracefully "$svc" "$pid"
   rm -f "$pf"
+  if [[ "$svc" == "ui" ]]; then
+    rm -f "$UI_TOKEN_FILE"
+  fi
   echo "[$svc] Stopped (PID $pid)."
 }
 
@@ -605,6 +699,7 @@ cmd_up() {
   case "$target" in
     llm)       services=(llama bridge) ;;
     social)    services=(chrome scheduler) ;;
+    ui)        services=(ui) ;;
     all)       services=(llama bridge chrome scheduler) ;;
     llama)     services=(llama) ;;
     bridge)    services=(bridge) ;;
@@ -632,9 +727,10 @@ cmd_down() {
 
   local -a services=()
   case "$target" in
-    all)       services=(scheduler chrome bridge llama) ;;
+    all)       services=(ui scheduler chrome bridge llama) ;;
     llm)       services=(bridge llama) ;;
     social)    services=(scheduler chrome) ;;
+    ui)        services=(ui) ;;
     llama)     services=(llama) ;;
     bridge)    services=(bridge) ;;
     chrome)    services=(chrome) ;;
@@ -668,7 +764,7 @@ cmd_status() {
 
   echo "=== Native Services ==="
   local svc pid state health_info code
-  for svc in llama bridge chrome scheduler; do
+  for svc in llama bridge chrome scheduler ui; do
     pid="$(get_running_pid "$svc" || true)"
     if [[ -n "$pid" ]]; then
       state="RUNNING"
@@ -693,6 +789,10 @@ cmd_status() {
       scheduler)
         health_info="pid-only"
         ;;
+      ui)
+        code="$(http_status "$(ui_base_url)/health" 1)"
+        health_info="$(ui_base_url)/health -> HTTP ${code}"
+        ;;
     esac
 
     printf '%-10s %-8s PID=%-8s %s\n' "$svc" "$state" "$pid" "$health_info"
@@ -704,6 +804,16 @@ cmd_status() {
   local queue_mode
   queue_mode="$(stat -f '%04Lp' "$queue_file" 2>/dev/null || stat -c '%04a' "$queue_file" 2>/dev/null || echo 'unknown')"
   printf '%s (mode: %s)\n' "$queue_file" "$queue_mode"
+
+  echo ""
+  echo "=== Review UI Token ==="
+  if [[ -f "$UI_TOKEN_FILE" ]]; then
+    local token_mode
+    token_mode="$(stat -f '%04Lp' "$UI_TOKEN_FILE" 2>/dev/null || stat -c '%04a' "$UI_TOKEN_FILE" 2>/dev/null || echo 'unknown')"
+    printf '%s (mode: %s)\n' "$UI_TOKEN_FILE" "$token_mode"
+  else
+    printf '%s (not present)\n' "$UI_TOKEN_FILE"
+  fi
 }
 
 cmd_logs() {
@@ -723,7 +833,7 @@ cmd_logs() {
   if [[ "$service" == "all" ]]; then
     local -a files=()
     local svc lf
-    for svc in llama bridge chrome scheduler; do
+    for svc in llama bridge chrome scheduler ui; do
       lf="$(log_file_for "$svc")"
       [[ -f "$lf" ]] && files+=("$lf")
     done

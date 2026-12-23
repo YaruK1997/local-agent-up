@@ -13,12 +13,13 @@
 | **首次初始化專案環境** | `./scripts/setup_mac.sh` | 建立 `./.venv`、`./.runtime/`、`./chrome-profile/`、`./media_inbox/` 與 `0600` 設定檔（支援 `--skip-venv`、`--cleanup-global`） |
 | **僅啟動本地 LLM 純對話**（省 RAM、0 Chrome 彈窗） | `./scripts/agy-daemon up && ./scripts/agy-local` | 預設僅啟動 `llama`（`:8080`）+ `bridge`（`:8090`），不開啟 Chrome |
 | **啟動含 IG 可見瀏覽器與排程服務** | `./scripts/agy-daemon up social` | 開啟獨立隔離的可見 Chrome（`:9222`）與 `scheduler` |
+| **按需啟動本機審閱 Web UI（`v0.7.0`）** | `./scripts/agy-daemon up ui` | 僅綁定 `127.0.0.1:8095`，以 `.runtime/ui.token`（`0600`）驗證，預設 `up` 不啟動 |
 | **單行自動啟動 LLM + 社群瀏覽器並對話** | `./scripts/agy-local --with-llm --with-social` | 自動確保服務就緒後進入 `agy` CLI |
 | **登入 IG / 解 2FA / CAPTCHA** | 切換至可見的專用 Chrome 視窗 | 視窗載入 `./chrome-profile/`，人工完成驗證即可 |
 | **放待上傳的照片／影片** | 放入 `./media_inbox/` | 僅允許上傳此白名單收件匣內的圖影檔案 |
 | **查看背景 PID、埠號健康與佇列權限** | `./scripts/agy-daemon status` | 顯示 `:8080` / `:8090` / `:9222` HTTP 狀態與 `./.runtime/schedule_queue.json`（`0600`）檢查 |
-| **看特定服務即時日誌** | `./scripts/agy-daemon logs llama -f` | 支援 `llama` \| `bridge` \| `chrome` \| `scheduler` \| `all` |
-| **一鍵安全關閉背景服務（不傷個人 Chrome）** | `./scripts/agy-daemon down` | 僅依 `--user-data-dir` 停止專用行程，保留 `./chrome-profile/` 與 `./.runtime/` 資料 |
+| **看特定服務即時日誌** | `./scripts/agy-daemon logs llama -f` | 支援 `llama` \| `bridge` \| `chrome` \| `scheduler` \| `ui` \| `all` |
+| **一鍵安全關閉背景服務（不傷個人 Chrome）** | `./scripts/agy-daemon down` | 僅依 `--user-data-dir` 停止專用行程，一併停止 `ui` 並清除 `.runtime/ui.token`，保留 `./chrome-profile/` 與 `./.runtime/` 資料 |
 
 ---
 
@@ -225,11 +226,11 @@ cp -a ~/.local-agent-up/chrome-profile/. ./chrome-profile/
 
 | 指令 | 預設目標 | 說明 |
 | :--- | :--- | :--- |
-| `./scripts/agy-daemon up [target]` | `llm` | 背景啟動服務：`llm`（`llama` + `bridge`）、`social`（`chrome` + `scheduler`）、`all` 或單一服務 `llama` / `bridge` / `chrome` / `scheduler` |
-| `./scripts/agy-daemon down [target]` | `all` | 優雅停止背景服務 PID（`chrome` 嚴格比對 `--user-data-dir=./chrome-profile` 才關閉，絕不誤殺個人 Chrome；保留專案資料） |
+| `./scripts/agy-daemon up [target]` | `llm` | 背景啟動服務：`llm`（`llama` + `bridge`，零 Chrome／零 UI）、`social`（`chrome` + `scheduler`）、`ui`（本機審閱面板 `127.0.0.1:8095`）、`all` 或單一服務 `llama` / `bridge` / `chrome` / `scheduler` |
+| `./scripts/agy-daemon down [target]` | `all` | 優雅停止背景服務 PID（`all` 與 `ui` 會一併清除 `.runtime/ui.token`；`chrome` 嚴格比對 `--user-data-dir=./chrome-profile` 才關閉，絕不誤殺個人 Chrome；保留專案資料） |
 | `./scripts/agy-daemon restart [target]` | `llm` | 重新啟動指定目標或單一服務 |
-| `./scripts/agy-daemon status` | — | 顯示 4 項原生服務 `RUNNING/STOPPED` 與 PID、`:8080` / `:8090` / `:9222` HTTP 健康狀態與 `./.runtime/schedule_queue.json` 權限 |
-| `./scripts/agy-daemon logs [service] [args]` | `bridge` | 查看服務日誌（`llama` \| `bridge` \| `chrome` \| `scheduler` \| `all`；可接 `-f`、`-n 100`） |
+| `./scripts/agy-daemon status` | — | 顯示 5 項原生服務（含 `ui`）`RUNNING/STOPPED` 與 PID、`:8080` / `:8090` / `:9222` / `:8095` HTTP 狀態與 `./.runtime/schedule_queue.json`、`.runtime/ui.token` 權限 |
+| `./scripts/agy-daemon logs [service] [args]` | `bridge` | 查看服務日誌（`llama` \| `bridge` \| `chrome` \| `scheduler` \| `ui` \| `all`；可接 `-f`、`-n 100`） |
 | `./scripts/agy-daemon mcp` | — | 透過 `./.venv/bin/python -m src.mcp_social_server` 執行 10 工具 stdio MCP Server |
 
 > 前景除錯可直接執行 `./scripts/start_llama.sh`、`./scripts/start_bridge.sh` 或 `./scripts/start_chrome.sh`。
@@ -301,3 +302,4 @@ cp -a ~/.local-agent-up/chrome-profile/. ./chrome-profile/
 - **離線 EXIF／多批次草稿預覽、`batch_meta.yaml` 與 `dry_run` 草稿落地（`v0.6.2`）**：唯讀工具 `social_inspect_media(include_draft_preview=True, auto_search_ig=False)` 支援零 Chrome／零寫檔讀取 GPS 脫敏 EXIF、反查場次日曆、探索 `<subdir>/<grandchild>` 批次並載入雙層 `batch_meta.yaml`（16 鍵白名單；`<subdir>/` 共享 + `<subdir>/<grandchild>/` 覆寫，支援錯開排程 `schedule_start`/`schedule_interval_hours`），搭配 `config/known_handles.yaml.example`（複製為 gitignored `known_handles.local.yaml`）僅做候選提示不盲選；`social_stage_post(..., dry_run=True)` 免開 Chrome／免上傳／零 `confirm_token`，驗證並以 `0600` 原子寫入 `./.runtime/drafts/<slug>.{json,md}`（`schedule_mode`/`aspect_ratio`/`hashtag_placement`/`mention_mode` 預設 `None` 避免覆寫 Layer 2/3）；`social_read(target="inbox_search:<subdir>")` 整合 `config/known_handles.local.yaml`（複製自 `config/known_handles.yaml.example`）與 IG 搜尋提供 Top-5 候選交由 `/grill-me` 確認；`social_stage_post` 支援 `photo_tag_handles` 與 `photo_tag_scope`（`first` / `all`）自動標記照片（失敗降級回報 `photo_tag_status="manual_required"`）。
 - **專案作用域 10 工具 MCP 預算與權限鎖**：`./.agents/mcp_config.json`（強制 `0600` 權限，`LOCAL_AGENT_CONFIG` 指向 `./config/settings.yaml`）直連 `./.venv/bin/python -m src.mcp_social_server`，維持精簡 **10 個** `social_browser` 工具（`5 allow` / `5 ask`，嚴守 `<= 10` 預算、單工具描述 `<= 320` 字元），並搭配 `gemini_bridge.py` `<mcp_servers>` 保留與 `ServerName="social_browser"` 正規化護欄。
 - **兩階段人工核可與個人瀏覽器隔離**：`social_stage_post` 僅填寫並截圖回傳單次 `confirm_token`；必須人類明確同意後呼叫 `social_publish_staged(confirm_token)` 才會發佈或核准排程。專用 Chrome 與 `schedule_queue.json`（`0600` + `fcntl.flock` + 原子寫入）完全隔離於專案目錄內，不外露網路埠號（全綁定 `127.0.0.1`）。
+- **本機輕量審閱 Web UI 與 SHA-256 防重發歷史帳本（`v0.7.0`）**：透過 `./scripts/agy-daemon up ui` 按需啟動於 `127.0.0.1:8095`（僅允許 loopback 綁定，支援 `UI_HOST` / `UI_PORT`），每次啟動自動產生高熵 `.runtime/ui.token`（`0600`，`down` 時清除）並強制 `X-UI-Token` 與 `Host`/`Origin` CSRF 防護。以 `.runtime/publish_history.json`（`0600` + `fcntl.flock`）記錄已發／`ig_native` 已排程批次之 SHA-256 集合指紋（**絕不搬移、修改或刪除 `./media_inbox/` 原檔**），重複掃描自動標記 `already_posted` 並預設跳過；Web UI 同樣嚴守兩階段發文紅線（須經 `confirm_token` 與二次確認才會發佈）。
