@@ -9,16 +9,20 @@
 ## 執行流程圖 (ASCII)
 
 ```text
-  [Step 0] 預設自動查找與多批次佇列偵測 (零打擾・免開 Chrome)
-     ├─ 呼叫本機唯讀 MCP 工具 social_inspect_media()（免開 Chrome 離線檢查，ServerName="social_browser"）：
+  [Step 0] 預設自動查找、雙層 batch_meta.yaml 與離線草稿預覽 (零打擾・免開 Chrome・不寫檔)
+     ├─ 呼叫本機唯讀 MCP 工具 social_inspect_media(include_draft_preview=True, auto_search_ig=False)（ServerName="social_browser"）：
      │    ├─ 掃描 ./media_inbox/<子目錄>/（無孫目錄=單批；有孫目錄=Batch #1, #2...）
      │    ├─ 讀取每張圖 EXIF (DateTimeOriginal / 相機鏡頭 / 解析度與比例，自動脫敏 GPS)
-     │    └─ 反查 config/events_calendar.yaml 推導每批 year, month_abbr, day, event_code, day_num
-     ├─ 若未指定 coser_handle 且照片位於 <子目錄>/：預設呼叫 social_read(target="inbox_search:<子目錄>", limit=5) 找 Top-5 候選 Coser
+     │    ├─ 反查 config/events_calendar.yaml 推導每批 year, month_abbr, day, event_code, day_num
+     │    └─ 合併雙層 batch_meta.yaml（<subdir>/ 共享 + <subdir>/<grandchild>/ 覆寫）與 known_handles 候選提示（不盲選）
+     ├─ 若未指定 coser_handle 且未命中 known_handles：可用 auto_search_ig=True（僅連既有 CDP）或 social_read(target="inbox_search:<子目錄>", limit=5) 找 Top-5 候選 Coser
      └─ 套用預設值: collaborator="yaru_tsukumo", photo_tag_handle=coser_handle, aspect_ratio="original", schedule_mode="ig_native"
            │
+           ▼ (選用：離線保存 0600 草稿)
+  [Step 0.5] social_stage_post(..., dry_run=True)
+           │  └─ 0 Chrome、0 上傳、零 confirm_token；驗證並以 0600 寫入 ./.runtime/drafts/<slug>.{json,md}
            ▼
-  [Step 1] 缺漏與衝突檢查 ──► 凡有缺漏 / EXIF與場次不符 / 多筆候選
+  [Step 1] 缺漏與衝突檢查 ──► 凡有缺漏 / EXIF與場次不符 / 建議 handle / 多筆候選
            │                    └──► 啟動 /grill-me 逐題釐清 (列出已自動偵測值供確認，只問缺漏項)
            ▼ (所有變數皆已鎖定且通過校驗)
   [Step 2] social_read(target="session") ──► 若需登入 / 2FA ➔ 暫停交由人類於可見 Chrome 完成
@@ -67,8 +71,9 @@
 - schedule_at（ISO 8601，+20m ~ +75d）：[可留空，缺漏請用 /grill-me 問我]
 
 【強制執行流程】
-1. **預設自動查找與孫目錄多批次佇列階段（先查再問）**：
-   - 先呼叫本機唯讀 MCP 工具 `social_inspect_media(path=None, include_camera_exif=True)`（`ServerName="social_browser"`）離線掃描 `./media_inbox/` 及其 `<子目錄>/<孫目錄>`，讀取 EXIF 拍攝時間／相機鏡頭／解析度／直橫比例（自動脫敏 GPS）並反查 `config/events_calendar.yaml`。
+1. **預設自動查找、離線草稿預覽與孫目錄多批次佇列階段（先查再問，`v0.6.2`）**：
+   - 先呼叫本機唯讀 MCP 工具 `social_inspect_media(path=None, include_camera_exif=True, include_draft_preview=True, auto_search_ig=False)`（`ServerName="social_browser"`）離線掃描 `./media_inbox/` 及其 `<子目錄>/<孫目錄>`，讀取 EXIF 拍攝時間／相機鏡頭／解析度／直橫比例（自動脫敏 GPS）、反查 `config/events_calendar.yaml`、並合併雙層 `batch_meta.yaml`（`<subdir>/` 共享欄位 + `<subdir>/<grandchild>/` 單批覆寫；已知帳號可參考 `config/known_handles.yaml.example` 複製為 gitignored `config/known_handles.local.yaml`）。
+   - **可選離線落地草稿**：需先檢視可審閱草稿檔時，呼叫 `social_stage_post(..., dry_run=True)`（免開 Chrome、免上傳、零 `confirm_token`，驗證通過後以 `0600` 原子寫入 `./.runtime/drafts/<slug>.{json,md}`）。
    - **孫目錄多批次判定**：若 `<子目錄名稱>/` 內包含**孫目錄（`<子目錄>/<孫目錄>/`）**，請將每個孫目錄判定為**獨立貼文批次（Batch #1, #2, ...）**並依名稱排序建立處理佇列（同子目錄下的批次共享確認後的 `coser_handle`，但各自擁有獨立圖片清單 1~10 張、獨立 EXIF/場次檢查、獨立 `extra_hashtags` 與錯開的 `schedule_at`）。
    - **預設以 `<子目錄名稱>` 查詢候選 Coser**：若未顯式指定 `coser_handle` 且照片位於子目錄中，呼叫 `social_read(target="inbox_search:<子目錄>", limit=5)`（自動剝離日期與場次字樣並優先比對 `config/known_handles.yaml`）取得 Top-5 候選帳號清單（嚴禁自行盲選）。
    - 預設啟用 `photo_tag_handle`（自動對齊確認後的 `coser_handle`，預設 `photo_tag_scope="first"`，失敗時回報 `manual_required`）、`collaborator="yaru_tsukumo"`、`aspect_ratio="original"` 與 `schedule_mode="ig_native"`。
@@ -96,5 +101,5 @@
 ## ⚡ 極簡啟動版（只放圖片，全部交給自動查找 ＋ `/grill-me`）
 
 ```text
-我剛把照片放進 `./media_inbox/` 了。請依 `templates/ig_cosplay_event_post_prompt.md` 規範：先呼叫 `social_inspect_media`（`ServerName="social_browser"`）自動讀取照片 EXIF 與 `config/events_calendar.yaml` 反查日期與場次，缺漏的參數（如 `coser_handle`、`schedule_at`、`extra_hashtags`）請用 `/grill-me` 逐項跟我確認；全部定案後嚴格依 `ig_cosplay_event_v1` 範本與預設 `ig_native` 排程呼叫 `social_stage_post` 暫存預覽（先停在截圖與 `confirm_token`，不要自動發佈）。
+我剛把照片放進 `./media_inbox/` 了。請依 `templates/ig_cosplay_event_post_prompt.md` 規範：先呼叫 `social_inspect_media(include_draft_preview=True, auto_search_ig=False)`（`ServerName="social_browser"`）離線讀取照片 EXIF、雙層 `batch_meta.yaml` 與 `config/events_calendar.yaml` 產出草稿預覽（必要時先執行 `social_stage_post(..., dry_run=True)` 寫入 `0600` 草稿，不開 Chrome 也不產 `confirm_token`）；缺漏或衝突的參數（如 `coser_handle`、`schedule_at`、`extra_hashtags`）請用 `/grill-me` 逐項跟我確認；全部定案後嚴格依 `ig_cosplay_event_v1` 範本與預設 `ig_native` 排程呼叫 `social_stage_post` 暫存預覽（先停在截圖與 `confirm_token`，不要自動發佈）。
 ```
