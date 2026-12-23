@@ -274,7 +274,48 @@ stat -f '%Lp %N' \
 
 ---
 
-## 7. 常見故障排除
+## 7. `v0.7.0` 本機審閱 Web UI（`127.0.0.1:8095`）與 SHA-256 防重發維運
+
+### 啟動、狀態檢視與關閉
+
+預設 `./scripts/agy-daemon up` / `up llm` 維持僅啟動 `llama + bridge`（零 Chrome、零 UI）；審閱面板採按需啟動：
+
+```bash
+# 按需啟動本機審閱 Web UI（僅允許 loopback: 127.0.0.1 / localhost / ::1）
+./scripts/agy-daemon up ui
+
+# 檢查 ui RUNNING/STOPPED、:8095/health 與 .runtime/ui.token (0600) 權限
+./scripts/agy-daemon status
+./scripts/agy-daemon logs ui -n 50
+
+# 僅關閉 UI（同時移除 .runtime/ui.token）或一併關閉所有服務
+./scripts/agy-daemon down ui
+./scripts/agy-daemon down
+```
+
+### 組態覆寫、資安驗證與防重發帳本
+
+| 項目 | 預設值 / 路徑 | 說明 |
+| :--- | :--- | :--- |
+| `UI_HOST` / `UI_PORT` | `127.0.0.1` / `8095` | 覆寫 `config/settings.yaml` 的 `ui.host` / `ui.port`；非 loopback（如 `0.0.0.0`）一律被 `src/config.py` 與 `agy-daemon` 拒絕 |
+| Token 驗證檔 | `./.runtime/ui.token`（`0600`） | 啟動時產生，關閉時由 `agy-daemon down ui` / `down` 自動刪除；`/api/*` 強制 `X-UI-Token` 與 `Host`/`Origin` CSRF 檢核 |
+| UI PID / Log | `./.runtime/ui.pid`、`./.runtime/logs/ui.log` | 由 `agy-daemon` 控管生命週期，支援冪等 `up ui` / `down ui` |
+| 防重發帳本 | `./.runtime/publish_history.json`（`0600`） | 以 `fcntl.flock` 原子記錄已發／`ig_native` 排程批次 SHA-256 集合指紋（絕不異動 `./media_inbox/` 原檔）；支援 `LOCAL_AGENT_RUNTIME_DIR` / `LOCAL_AGENT_DATA_DIR` 覆寫 |
+
+### 回滾與殘留清理
+
+若 UI 啟動失敗或須強制重置殘留狀態：
+
+```bash
+./scripts/agy-daemon down ui
+rm -f ./.runtime/ui.pid ./.runtime/ui.token
+# 如需檢視或備份防重發帳本（請勿刪除除非確定要清除防重發紀錄）
+stat -f '%Lp %N' ./.runtime/publish_history.json
+```
+
+---
+
+## 8. 常見故障排除
 
 | 現象 / 錯誤訊息 | 可能原因 | 處置方式 |
 | :--- | :--- | :--- |

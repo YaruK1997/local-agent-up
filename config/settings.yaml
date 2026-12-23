@@ -2,12 +2,13 @@
 # Designed for Apple M3 (24GB Unified Memory) + llama.cpp + Gemma 4 E4B + agy cli
 #
 # Runtime environment variable overrides (handled in src/config.py):
-#   - LOCAL_AGENT_DATA_DIR: overrides media_inbox_dir, screenshots_dir, queue_file, pid_file, and profile_dir
-#   - LOCAL_AGENT_RUNTIME_DIR: overrides screenshots_dir, queue_file, and pid_file
+#   - LOCAL_AGENT_DATA_DIR: overrides media_inbox_dir, screenshots_dir, publish_history_file, queue_file, pid_file, ui.token_file, ui.pid_file, and profile_dir
+#   - LOCAL_AGENT_RUNTIME_DIR: overrides screenshots_dir, publish_history_file, queue_file, pid_file, ui.token_file, and ui.pid_file
 #   - LOCAL_AGENT_MEDIA_INBOX / CHROME_PROFILE_DIR: overrides media_inbox_dir / profile_dir
 #   - LLAMA_HOST, LLAMA_PORT, LLAMA_BASE_URL, LLAMA_MODEL_ALIAS: overrides llama endpoint & model alias
 #   - BRIDGE_HOST, BRIDGE_PORT: overrides Gemini bridge bind host/port
 #   - CHROME_CDP_HOST, CHROME_CDP_PORT: overrides Chrome CDP target host/port
+#   - UI_HOST, UI_PORT: overrides local review Web UI bind host (loopback only) / port
 
 llama:
   host: "127.0.0.1"  # Env override: LLAMA_HOST / LLAMA_BASE_URL
@@ -90,6 +91,7 @@ social:
   action_delay_min_sec: 0.6
   action_delay_max_sec: 1.5
   screenshots_dir: "./.runtime/screenshots"
+  publish_history_file: "./.runtime/publish_history.json"
 
 scheduler:
   enabled: true
@@ -109,3 +111,9 @@ verification:
   strict_verify: false
   exif_max_day_diff: 1
   handle_check_timeout_sec: 5.0
+
+ui:
+  host: "127.0.0.1"  # Env override: UI_HOST (loopback only)
+  port: 8095         # Env override: UI_PORT
+  token_file: "./.runtime/ui.token"
+  pid_file: "./.runtime/ui.pid"

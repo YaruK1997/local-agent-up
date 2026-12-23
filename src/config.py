@@ -9,7 +9,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +63,21 @@ def _validate_service_url(url: str, field_name: str) -> str:
     except ValueError as exc:
         raise GuardError(f"{field_name} contains an invalid port: {url!r}") from exc
     return val.rstrip("/")
+
+
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def _validate_loopback_host(host: str, field_name: str) -> str:
+    val = _validate_service_host(host, field_name)
+    normalized = val[1:-1] if (val.startswith("[") and val.endswith("]")) else val
+    if normalized.lower() not in _LOOPBACK_HOSTS:
+        from src.browser.guards import GuardError
+
+        raise GuardError(
+            f"{field_name} must be a loopback host ({sorted(_LOOPBACK_HOSTS)}), got {host!r}."
+        )
+    return normalized
 
 
 def _validate_port(raw_port: str, field_name: str) -> int:
@@ -185,12 +200,16 @@ class SocialConfig(BaseModel):
     action_delay_min_sec: float = 0.6
     action_delay_max_sec: float = 1.5
     screenshots_dir: str = "./.runtime/screenshots"
+    publish_history_file: str = "./.runtime/publish_history.json"
 
     def resolved_media_inbox(self, root: Path = PROJECT_ROOT) -> Path:
         return _resolve_against_root(self.media_inbox_dir, root)
 
     def resolved_screenshots_dir(self, root: Path = PROJECT_ROOT) -> Path:
         return _resolve_against_root(self.screenshots_dir, root)
+
+    def resolved_publish_history_file(self, root: Path = PROJECT_ROOT) -> Path:
+        return _resolve_against_root(self.publish_history_file, root)
 
 
 class SchedulerConfig(BaseModel):
@@ -237,6 +256,46 @@ class VerificationConfig(BaseModel):
         return self._resolve_path(self.known_handles_path, root)
 
 
+class UIConfig(BaseModel):
+    host: str = "127.0.0.1"
+    port: int = 8095
+    token_file: str = "./.runtime/ui.token"
+    pid_file: str = "./.runtime/ui.pid"
+
+    @field_validator("host")
+    @classmethod
+    def _check_host(cls, v: str) -> str:
+        return _validate_loopback_host(v, "ui.host")
+
+    @field_validator("port", mode="before")
+    @classmethod
+    def _check_port(cls, v: Any) -> int:
+        if isinstance(v, bool):
+            raise ValueError(f"ui.port must be an integer port, got bool {v!r}.")
+        if isinstance(v, int):
+            if not (1 <= v <= 65535):
+                raise ValueError(f"ui.port must be between 1 and 65535, got {v}.")
+            return v
+        if isinstance(v, str):
+            return _validate_port(v, "ui.port")
+        raise ValueError(f"ui.port must be an integer port, got {v!r}.")
+
+    @property
+    def base_url(self) -> str:
+        host = f"[{self.host}]" if ":" in self.host else self.host
+        return f"http://{host}:{self.port}"
+
+    @property
+    def health_url(self) -> str:
+        return f"{self.base_url}/health"
+
+    def resolved_token_file(self, root: Path = PROJECT_ROOT) -> Path:
+        return _resolve_against_root(self.token_file, root)
+
+    def resolved_pid_file(self, root: Path = PROJECT_ROOT) -> Path:
+        return _resolve_against_root(self.pid_file, root)
+
+
 class AppConfig(BaseModel):
     llama: LlamaConfig = Field(default_factory=LlamaConfig)
     bridge: BridgeConfig = Field(default_factory=BridgeConfig)
@@ -244,6 +303,7 @@ class AppConfig(BaseModel):
     social: SocialConfig = Field(default_factory=SocialConfig)
     scheduler: SchedulerConfig = Field(default_factory=SchedulerConfig)
     verification: VerificationConfig = Field(default_factory=VerificationConfig)
+    ui: UIConfig = Field(default_factory=UIConfig)
 
 
 def load_config(path: Path | str | None = None) -> AppConfig:
@@ -275,16 +335,22 @@ def load_config(path: Path | str | None = None) -> AppConfig:
         data_dir = _resolve_against_root(raw_data_dir, PROJECT_ROOT)
         cfg.social.media_inbox_dir = str(data_dir / "media_inbox")
         cfg.social.screenshots_dir = str(data_dir / "runtime" / "screenshots")
+        cfg.social.publish_history_file = str(data_dir / "runtime" / "publish_history.json")
         cfg.scheduler.queue_file = str(data_dir / "runtime" / "schedule_queue.json")
         cfg.scheduler.pid_file = str(data_dir / "runtime" / "scheduler.pid")
+        cfg.ui.token_file = str(data_dir / "runtime" / "ui.token")
+        cfg.ui.pid_file = str(data_dir / "runtime" / "ui.pid")
         cfg.browser.profile_dir = str(data_dir / "chrome-profile")
 
     raw_runtime_dir = os.environ.get("LOCAL_AGENT_RUNTIME_DIR", "").strip()
     if raw_runtime_dir:
         runtime_dir = _resolve_against_root(raw_runtime_dir, PROJECT_ROOT)
         cfg.social.screenshots_dir = str(runtime_dir / "screenshots")
+        cfg.social.publish_history_file = str(runtime_dir / "publish_history.json")
         cfg.scheduler.queue_file = str(runtime_dir / "schedule_queue.json")
         cfg.scheduler.pid_file = str(runtime_dir / "scheduler.pid")
+        cfg.ui.token_file = str(runtime_dir / "ui.token")
+        cfg.ui.pid_file = str(runtime_dir / "ui.pid")
 
     raw_media_inbox = os.environ.get("LOCAL_AGENT_MEDIA_INBOX", "").strip()
     if raw_media_inbox:
@@ -325,6 +391,14 @@ def load_config(path: Path | str | None = None) -> AppConfig:
     cdp_port = os.environ.get("CHROME_CDP_PORT")
     if cdp_port is not None and cdp_port != "":
         cfg.browser.cdp_port = _validate_port(cdp_port, "CHROME_CDP_PORT")
+
+    ui_host = os.environ.get("UI_HOST")
+    if ui_host is not None and ui_host != "":
+        cfg.ui.host = _validate_loopback_host(ui_host, "UI_HOST")
+
+    ui_port = os.environ.get("UI_PORT")
+    if ui_port is not None and ui_port != "":
+        cfg.ui.port = _validate_port(ui_port, "UI_PORT")
 
     if cfg.llama.base_url_override is not None:
         cfg.llama.base_url_override = _validate_service_url(
