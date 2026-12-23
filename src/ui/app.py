@@ -211,7 +211,7 @@ def _is_origin_allowed(
         return False
     if parsed.username or parsed.password or "@" in parsed.netloc:
         return False
-    if parsed.path not in ("", "") or parsed.params or parsed.query or parsed.fragment:
+    if parsed.path not in ("", "/") or parsed.params or parsed.query or parsed.fragment:
         return False
     host = (parsed.hostname or "").lower()
     if host not in allowed_hosts:

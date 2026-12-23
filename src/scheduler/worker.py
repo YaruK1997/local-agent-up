@@ -49,12 +49,16 @@ class ScheduleWorker:
         if history_store is not None:
             self.history_store = history_store
         else:
-            _resolve_history_path = getattr(cfg.social, "resolved_publish_history_file", None)
-            history_path = (
-                _resolve_history_path()
-                if callable(_resolve_history_path)
-                else (cfg.social.resolved_screenshots_dir().parent / "publish_history.json")
-            )
+            default_queue = cfg.scheduler.resolved_queue_file()
+            if store.queue_path.resolve() != default_queue.resolve():
+                history_path = store.queue_path.parent / "publish_history.json"
+            else:
+                _resolve_history_path = getattr(cfg.social, "resolved_publish_history_file", None)
+                history_path = (
+                    _resolve_history_path()
+                    if callable(_resolve_history_path)
+                    else (cfg.social.resolved_screenshots_dir().parent / "publish_history.json")
+                )
             self.history_store = PublishHistoryStore(history_path)
         self._now_fn = now_fn
         self._sleep_fn = sleep_fn

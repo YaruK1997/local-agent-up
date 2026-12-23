@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "execution_mode": "FULL_AUTO",
-  "last_good_checkpoint": "CP-0",
+  "last_good_checkpoint": "CP-1",
   "total_rollbacks": 0,
   "rollback_history": [],
   "checkpoints": [
@@ -26,9 +26,9 @@
     {
       "name": "CP-1",
       "stage": "STAGE_1",
-      "git_tag": "cp/CP-1-20261223_060037",
-      "commit_sha": "7ab4f20bc1d8bf046e3abb8cb92e5ad703dbe95c",
-      "created_at": "2026-12-23T06:00:37+00:00",
+      "git_tag": "cp/CP-1-20261223_074157",
+      "commit_sha": "5009703bf14d65193321c5a72ed2f2922424ec85",
+      "created_at": "2026-12-23T07:41:57+00:00",
       "rollback_count": 0,
       "snapshot_dir": ".scratch/checkpoints/CP-1",
       "snapshot_files": [
@@ -39,7 +39,7 @@
         "gates.yml",
         "docs/cache/"
       ],
-      "verification_note": "v0.6.2 Stage 1 R1-R3 passed (0 blocking); FR-01..05, AC-01..08, EC-01..16, NFR-01..04; DAG T-621..T-625 validated"
+      "verification_note": "R1-R3 cold-read PASS (0 blocking); T-701..T-705 DAG validated, spec_slices<=650 tokens"
     },
     {
       "name": "CP-2",

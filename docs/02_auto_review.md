@@ -1,69 +1,89 @@
-# Stage 2 Gate 2 自動化對齊審查報告 (`v0.6.2` / `REV-S2-R2-v062` 重審)
+# Stage 2 Gate 2 自動對齊審查報告（`v0.7.0`）
 
-- **Review ID**：`REV-S2-R2-v062`（前次：`REV-S2-v062`）
-- **Stage**：`STAGE_2`（Retry Round 2 — 僅稽核前次未通過項與增量修復 diff）
-- **Base Ref → HEAD**：`cd34655` → `4dc75dcfc9b1a36f2e14d9e681b446ec62b97223`（`a2d29a4` / `wt/T-624-fix`）
-- **審查者**：`W4_REVIEWER_TESTER`（100% 乾淨上下文唯讀稽核）
-- **審查結論 (`verdict`)**：**`PASS`**（前次 `IMP-01`、`IMP-02` 與 `MIN-01..07` 共 **9/9 項全數關閉**，零回歸；另記 `3` 項非阻擋 `Minor` 殘餘邊界條件）
-- **問題統計**：`Critical: 0`｜`Important: 0`｜`Minor: 3`｜`Info: 2`
-
-```text
-  [Gate 2 Round 2 重審總覽]
-  ┌─────────────────────────┬──────┬──────────────────────────────────────────┐
-  │ 審查維度                │ 狀態 │ 關鍵摘要                                 │
-  ├─────────────────────────┼──────┼──────────────────────────────────────────┤
-  │ 1. AC Alignment (AC1-8) │ PASS │ IMP-01/02 修復通過；AC-04/06 實測正常    │
-  │ 2. EC Coverage (EC1-16) │ PASS │ MIN-01..07 全數關閉；無回歸              │
-  │ 3. NFR & Architecture   │ PASS │ 10 tools / max 191 字 / 0 Chrome 離線    │
-  │ 4. Plan Traceability    │ PASS │ 僅改修復範圍 7 檔；無越界異動            │
-  └─────────────────────────┴──────┴──────────────────────────────────────────┘
-                                   │
-                                   ▼
-                 verdict = "PASS" (Critical=0, Important=0, Minor=3)
-                 Round 1: IMP-01/02 + MIN-01..07 ──► 9/9 CLOSED
-                 Round 2: 新發現 3 項非阻擋 Minor（跨時區同瞬鍵/深層截斷/純掃描懸空檔）
-```
-
-> **回歸測試與工具預算實測**：
-> - `.venv/bin/python -m pytest -q` → **`202 passed, 10 subtests passed in 43.87s`**
-> - MCP 工具數：`TOOL_COUNT = 10`（嚴守 `== 10`），描述長度上限 `max = 191`（嚴守 `<= 320`）：`browser_open=61`, `browser_snapshot=83`, `browser_act=79`, `browser_upload=79`, `browser_screenshot=111`, `social_inspect_media=191`, `social_read=122`, `social_stage_post=172`, `social_publish_staged=97`, `social_schedule_manage=119`。
-> - 既有 `AC-06` 真實 `./media_inbox/` 離線驗證（Mock `is_cdp_reachable` / `connect` 拋例外）：回 `status="ok"`, `batch_count=3`，`乙醚/{1,2,3}` 皆判 `CWT74 Day1`、`missing_fields=["coser_handle"]`、無 `confirm_token`、`.runtime/drafts` 不存在。
+> 任務：`T-704`｜審查角色：`W4_REVIEWER_TESTER`（Clean Context）  
+> 基準比對：`CP-1` (`5009703bf14d65193321c5a72ed2f2922424ec85`) → `HEAD` (`84f7a9600fac85822d953335f8cf93bfab7359c1`)  
+> 規範基準：`docs/01_spec.md`、`docs/01_plan.md`  
+> 審查結論：**`PASS`**（`Critical: 0` / `Important: 0` / `Minor: 5`）
 
 ---
 
-## 1. 審查範圍與輸入
+## 1. AC 對齊審查（`AC-01` ~ `AC-08`）
 
-- 前次結果：`.scratch/review/stage2_gate_result.json`（`REV-S2-v062`：`IMP-01`, `IMP-02`, `MIN-01..07`）
-- 增量修復 diff Payload：
-  - `.scratch/payloads/REV-S2-R2-A_review_in.json`（`src/mcp_social_server.py`, `src/platforms/instagram.py`）
-  - `.scratch/payloads/REV-S2-R2-B_review_in.json`（`src/social/draft_builder.py`, `src/social/inbox_discovery.py`）
-- 文件 diff：`git diff cd34655..HEAD -- README.md .agents/skills/social-browser/SKILL.md templates/ig_cosplay_event_post_prompt.md`
-
----
-
-## 2. Round 1 → Round 2 結案對照表（`9/9 CLOSED`）
-
-| 編號 | 原嚴重度 | 修復檔案 / 位置 | Round 2 狀態 | 實測證據與結論 |
-| :--- | :--- | :--- | :--- | :--- |
-| **`IMP-01`** | Important | `src/mcp_social_server.py:110-117, 379, 412-424` | **CLOSED** | 改以 `(str(subdir_name or ""), str(eff_start))` 分組並存各批 `eff_interval`，依 `batch_id` 字典序累進計算（`curr_dt + timedelta(hours=grp_intervals[ordered_ids[idx - 1]])`）。實測 `parent=24, child1=12, child2=24, child3=24` → `coser/1=2026-12-25T18:00:00+08:00`, `coser/2=2026-12-26T06:00:00+08:00`, `coser/3=2026-12-27T06:00:00+08:00`；`child1` 覆寫不同 `schedule_start`（`2026-12-27`）正確拆組不干擾 `coser/2`（`2026-12-25`）；無效顯式 `schedule_start="not-a-date"` 仍由 `compute_staggered_schedule()` 攔截回 `status="error"`。（跨時區同瞬間字串差異另記 `MIN-R2-01`。） |
-| **`IMP-02`** | Important | `src/social/inbox_discovery.py:247-303, 480-523`、`src/mcp_social_server.py:384-392` | **CLOSED** | 抽離 `_scan_grandchild_dir()`；當 `discover_inbox_batches()` 收到 `len(rel.parts) >= 2` 之目錄時，改用 `rel.parts[0]` / `rel.parts[1]` 推導 `subdir_name`、`grandchild_name`、`parent_has_meta`、`coser_search_query` 與 `candidates`，`social_inspect_media()` 亦由 `media_paths[0]` 反查雙層目錄。實測同時存在毒化頂層 `media_inbox/1/batch_meta.yaml`（`poisoned_handle` / `#poison`）時，`social_inspect_media(path="coser/1", include_draft_preview=True)` 正確回傳 `batch_id='coser/1', subdir_name='coser', grandchild_name='1', coser_search_query='coser', coser_handle='parent_coser', hashtags=['#cosplay', '#cwt74', '#コスプレ', '#child1'], schedule_at='2026-12-25T18:00:00+08:00'`；空查詢目錄 `20261225_FF47/1` 正常回 `status='ok', coser_search_query='', search_status='empty_query', known_handle_candidates=[]`。（3 層深與純掃描懸空 symlink 另記 `MIN-R2-02`、`MIN-R2-03`。） |
-| **`MIN-01`** | Minor | `src/social/draft_builder.py:461-471` | **CLOSED** | `_values_conflict("month_abbr", ...)` 改用 `parse_english_month_abbr()`（例外退回字串比對）。實測：`Jun/June=False`、`Jul/July=False`、`Sep/Sept.=False`、`Dec/Dec.=False`、`Aug/Jul=True`、`Foo./foo=False`、`Foo/Bar=True`。 |
-| **`MIN-02`** | Minor | `src/social/draft_builder.py:104-112` | **CLOSED** | `_resolve_inbox_dir()` 改比對 `base.relative_to(inbox_root).parts` 前綴。實測 `load_batch_meta("foo/coser", "coser/sub", inbox) → 'RIGHT_REL'`、`load_batch_meta("foo/coser", "foo/coser/sub", inbox) → 'RIGHT_FULL'`，不再誤讀 `inbox/coser/sub`（`WRONG_PATH`）。 |
-| **`MIN-03`** | Minor | `src/mcp_social_server.py:120-132, 616-696, 734-735` | **CLOSED** | `dry_run=True` 拒收未知 `template_vars` 鍵、非 dict `template_vars`、非法 `hashtag_placement`/`mention_mode`、`caption > 2200` 字與非法 `photo_tag_handles`（實測皆回 `status="error"`）；`photo_tag_handles=["alice","bob"]` 取 `'alice'` 並於 `warnings` 說明忽略 `['bob']`；`photo_tag_handles=[]` 正確清空為 `None` 無誤警；`["Alice","@alice"]` 正確去重無誤警；`caption`/`mentions`/`alt_text`/`location` 寫入 `live-only parameter(s) not applied` 警示且零 `confirm_token`。 |
-| **`MIN-04`** | Minor | `src/social/draft_builder.py:286-287` | **CLOSED** | 補檢查 `meta_path.is_symlink() and not resolved_meta.exists()`。實測指向 `inbox_root` 內部（`dang_in`）與外部（`dang_out`）之懸空 symlink 皆拋 `GuardError`。 |
-| **`MIN-05`** | Minor | `src/social/draft_builder.py:842-849, 872` | **CLOSED** | 新增遞迴 `_strip_confirm_tokens()`（涵蓋 `dict` / `list` / `tuple`）。實測巢狀 `confirm_token` 經 `save_draft_bundle()` 寫入後 `token_in_saved_json=False`、`mode_json='0o600'`。 |
-| **`MIN-06`** | Minor | `src/platforms/instagram.py:29-34, 94-99` | **CLOSED** | `JA_CREATE_SELECTORS` 與 `JA_SEARCH_NAV_SELECTORS` 皆將 `a[aria-label=...]`、`[role="link"][aria-label=...]`、`[role="link"]:has(svg[aria-label=...])` 排在裸 `svg[aria-label=...]` 之前。 |
-| **`MIN-07`** | Minor | `README.md:301`、`.agents/skills/social-browser/SKILL.md:23`、`templates/ig_cosplay_event_post_prompt.md:49, 78` | **CLOSED** | `git diff` 與 `grep -n "known_handles"` 確認 3 檔舊敘述皆已統一為 `config/known_handles.local.yaml`（複製自 `config/known_handles.yaml.example`）。 |
+| AC | 對應 FR | 審查狀態 | 實作證據與摘要 |
+| :--- | :--- | :--- | :--- |
+| **AC-01** | `FR-01` | PASS | `src/social/publish_history.py:26-55` 以 `65536B` 分塊唯讀 `open("rb")` 計算 SHA-256 並排序集合計算指紋；對 `./media_inbox/` 零搬移/修改/刪除。 |
+| **AC-02** | `FR-01` | PASS | `PublishHistoryStore.record_publish()`（`src/social/publish_history.py:180-258`）以 `fcntl.flock(LOCK_EX)`、`umask 077`、`0600` + `fsync` + `os.replace` 原子寫入；記錄 `fingerprint`, `file_hashes`, `batch_id`, `account`, `platform`, `status`, `schedule_mode`, `job_id`, `schedule_at`, `timestamp`。 |
+| **AC-03** | `FR-02` | PASS | `PostBatch` 新增預設欄位（`src/social/inbox_discovery.py:55-57`）；`social_inspect_media`（`src/mcp_social_server.py:307`）預設 `include_already_posted=False`；`build_batch_draft`（`src/social/draft_builder.py:751-765`）標記 `already_posted`/`skipped_already_posted=True`、`ready_to_stage=False`，並支援 `force_redraft=True` 覆寫。`social_stage_post`（`dry_run` 與 live 雙路徑）與 `social_publish_staged` / `ScheduleWorker` 均已整合防重發與自動入帳。 |
+| **AC-04** | `FR-02` | PASS | 實測枚舉 `src.mcp_social_server.mcp.list_tools()`：總數 **`10`（`<=10`）**，最長描述 `social_inspect_media` = **`195` 字（`<=320`）**。 |
+| **AC-05** | `FR-03` | PASS | 實測 `create_app()`：啟動寫入 `.runtime/ui.token`（mode **`0o600`**），關閉即清理；`/health` 回 `200 OK`；無 Token / 錯 Token 回 **`401`**（`hmac.compare_digest`）；惡意 `Origin` / `Host` 回 **`403`**。 |
+| **AC-06** | `FR-03` | PASS | 實測 `/api/media/thumbnail`：`..` → `403`、`%2e%2e` → `403`、絕對路徑 → `400`、逃逸 symlink → `403`；合法含 GPS EXIF JPEG 回 `200 image/jpeg` 且 `len(getexif()) == 0`，原檔唯讀未異動。 |
+| **AC-07** | `FR-04` | PASS | `PUT /api/batches/{id}/meta` 嚴格白名單攔截未知欄位/非法 `photo_tag_scope`/非法 `schedule_at`/超量 hashtags（實測皆回 `422`），合法編修寫入 `0600` 草稿或 `<=65536B` 原子 `batch_meta.yaml`；`/api/status` 涵蓋 5 態；`POST /api/publish` 嚴查 `body.get("confirmed") is True`（缺/字串 `"true"` 回 `403`、空 Token 回 `400`）。 |
+| **AC-08** | `FR-05` | PASS | `scripts/agy-daemon` 支援 `up ui`（loopback 驗證、寫 PID/log、等 `/health` 200）、`status`（顯示 `ui` 與 token mode）、`down`/`down ui`/`down all`（停止 PID 並清除 `.runtime/ui.token`）；預設 `up`/`up llm` 僅 `(llama bridge)`，`up all` 亦不含 `ui`。 |
 
 ---
 
-## 3. Round 2 新增發現（非阻擋：`Critical: 0` / `Important: 0` / `Minor: 3`）
+## 2. EC 覆蓋審查（`EC-01` ~ `EC-16`）
 
-1. **`MIN-R2-01` — `src/mcp_social_server.py:412`**：`stagger_groups` 以原始字串 `str(eff_start)` 作為分組鍵，未正規化至解析後的 UTC 時間點。實測父層 `2026-12-25T18:00:00+08:00` 與子層覆寫 `2026-12-25T10:00:00Z`（同一瞬間、不同偏移格式）會拆為兩個群組並產出等值時間戳。建議以 `_parse_stagger_start(str(eff_start), tz).astimezone(timezone.utc).isoformat()` 作為群組鍵（輸出仍保留原群組時區格式）。
-2. **`MIN-R2-02` — `src/social/inbox_discovery.py:481-509`**：`discover_inbox_batches()` 以 `if len(rel.parts) >= 2:` 截斷 3 層以上目標路徑（實測 `social_inspect_media(path="a/b/c", include_draft_preview=True)` 未掃描 `a/b/c` 也未讀取 `media_inbox/c/`，深度與毒化邊界皆安全，但仍掃描了父層 `a/b` 並回傳兄弟檔 `a/b/shallow.png` 與 `max_depth_exceeded_warnings: ['a/b/c']`）。建議改為 `if len(rel.parts) == 2:`，並在 `len(rel.parts) > max_depth` 時僅記錄 `max_depth_exceeded_warnings` 回空批次（或拋 `GuardError`）。
-3. **`MIN-R2-03` — `src/social/inbox_discovery.py:486-489`**：當 `<subdir>/batch_meta.yaml` 為指向 `media_inbox` 內部之懸空 symlink 時，純掃描（`include_draft_preview=False`）以 `parent_meta.is_file()` 回傳 `status="ok", has_batch_meta=False`，與 `include_draft_preview=True` 呼叫 `load_batch_meta()` 拋 `GuardError` 略不一致（非阻擋，預覽與 `dry_run` 階段皆會正確攔截）。
+| EC | 狀態 | 驗證結果 |
+| :--- | :--- | :--- |
+| **EC-01** | PASS | `compute_batch_fingerprint([])` → `('', [])`；缺檔 `PublishHistoryStore` `list_entries()` → `[]`、`lookup_fingerprint()` → `None`。 |
+| **EC-02** | PASS | 缺 `coser_handle` 或空 `media_inbox/` 時，`GET /api/batches`（`src/ui/app.py:666-677`）與 `build_batch_draft` 安全回傳 JSON，無 `500`。 |
+| **EC-03** | PASS | 實測 `POST /api/stage`（`>10` 圖、`>2200` 字、`>30` hashtags）與 `PUT /api/batches/{id}/meta`（`35` tags，含/不含 `coser_handle`）均明確回 `422`。 |
+| **EC-04** | PASS | `compute_file_sha256` 採 `64KB` 分塊串流；`batch_meta.yaml` 回寫檢查 `MAX_BATCH_META_BYTES`（`65536B`）（`src/ui/app.py:925`）。 |
+| **EC-05** | PASS | 實測未知欄位、非法 `photo_tag_scope`、非法 ISO `schedule_at` 皆回 `422` 不寫檔。 |
+| **EC-06** | PASS | `UIConfig` 驗證 loopback host（`GuardError` 為 `ValueError` 子類）與整數埠號 `1..65535`（拒斥 `bool`/字串/超界）；實測 `UIConfig(host="0.0.0.0")` 拋出 `ValidationError`（`isinstance(..., ValueError) == True`）。 |
+| **EC-07** | PASS | 離線呼叫 `GET /health`、`GET /api/batches`、`GET /api/status` 皆無需 CDP 即可完成。 |
+| **EC-08** | PASS | `POST /api/stage`（`src/ui/app.py:1028-1032`）遇 `login_required`/`human_verification_required` 轉為 `PAUSED_AUTH_REQUIRED` 並移除 `confirm_token`，不寫入假 `PUBLISHED`。 |
+| **EC-09** | PASS | 實測損毀 JSON 自動備份為 `.corrupt.<ts>`（mode `0o600`）並重建空帳本。 |
+| **EC-10** | PASS | 實測損毀圖片回 `400`、不存在檔案回 `404`，無堆疊洩漏。 |
+| **EC-11** | PASS | 實測 8 執行緒併發寫入 20 筆 + 重複寫入 `fp_0/j_0`：結果 `20` 筆、mode `0o600`，零遺失且冪等。 |
+| **EC-12** | PASS | `scripts/agy-daemon` `start_ui` 先檢查 PID 與 `/health`，失敗自動回收 PID 與 token；`stop_one` 即使 PID 已不存在仍清除 `$UI_TOKEN_FILE`。 |
+| **EC-13** | PASS | 實測無/錯 `X-UI-Token` → `401`（`hmac.compare_digest`）；惡意 `Origin`/`Host` → `403`。 |
+| **EC-14** | PASS | 實測縮圖阻擋 `..`/`%2e%2e`/絕對路徑/逃逸 symlink（`400/403`）且輸出零 EXIF；`/api/screenshots/%2e%2e%2fsecret.jpg` → `404`（路由攔截）、`..x.png`/`.hidden.png` → `403`。 |
+| **EC-15** | PASS | 實測無 `confirmed`、字串 `"true"` → `403`、空 `confirm_token` → `400`；前端 `publishBtn` 預設 `disabled` 須二次勾選才解鎖。 |
+| **EC-16** | PASS | `.runtime/publish_history.json`、`.runtime/ui.token`、草稿皆強制 `0600`；`./media_inbox/` 原檔零異動；MCP 10 工具 / max 195 字。 |
 
-### Info / Observations（不計入失敗）
+- **裸 `except: pass` 掃描**：本次異動檔案中無裸 `except: pass`；僅 2 處限定 `except OSError: pass`（見下方 Minor-5）。
 
-- **`INFO-R2-01`**：`social_stage_post(dry_run=True)` 以 `if mentions is not None:` 判定未套用參數，傳入空清單 `mentions=[]` 仍會附加 `"live-only parameter(s) not applied: mentions."` 警示（可改判 `if mentions:`）；合法 `hashtag_placement`/`mention_mode` 僅驗枚舉未另警示草稿範本不變動排版。
-- **`INFO-R2-02`**：`README.md:299` 文案摘要仍寫 ``svg[aria-label="投稿"]``，實作已依 `MIN-06` 將可點擊容器選擇器置頂（不影響執行期行為）。
+---
+
+## 3. NFR 與架構資安檢查（`NFR-01` ~ `NFR-04`）
+
+- **MCP 工具預算**：總數 `10` 工具（`<=10`），描述長度明細：
+  - `browser_open`: 61｜`browser_snapshot`: 83｜`browser_act`: 79｜`browser_upload`: 79｜`browser_screenshot`: 111
+  - `social_inspect_media`: 195｜`social_read`: 122｜`social_stage_post`: 180｜`social_publish_staged`: 97｜`social_schedule_manage`: 119
+- **前端純原生與 XSS/CDN 檢查**：`src/ui/templates/index.html` 靜態掃描 `innerHTML` / `outerHTML` / `document.write` / `insertAdjacentHTML` / `eval(` / `new Function` / `http(s)://` / CDN 連結 → **0 筆命中**；全面使用 `textContent` 與 `createElement`。
+- **FastAPI 安全邊界**：僅允許 loopback 綁定；強制 `Host`/`Origin`（`403`）；`X-UI-Token` 使用 `hmac.compare_digest`（`401`）；`confirm_token` 與嚴格 `confirmed is True`（`400/403`）；HTML 回應不嵌入 token。
+- **帳本原子性**：`fcntl.flock` + `umask 077` + `fsync` + `os.replace` + `0600` + `.corrupt.<ts>` 復原；`./media_inbox/` 全程唯讀。
+- **Daemon 隔離性**：預設 `up`/`up llm` 不啟動 Chrome 亦不啟動 UI；`down`/`down ui` 停止 PID 並刪除 `.runtime/ui.token`。
+- **NFR-02 / NFR-03 / NFR-04**：屬 Stage 3B / 4 / 5 門檻項目，將於後續關卡執行驗證。
+
+---
+
+## 4. 計畫可追蹤性（Plan Traceability）
+
+`git diff --name-only CP-1..HEAD` 共計 **14 個檔案**，與 `docs/01_plan.md` 允許清單 100% 吻合（其餘 4 檔為 `T-704` 與 `T-705`）：
+
+- **`T-701` (5/5)**: `src/social/publish_history.py`, `src/social/draft_builder.py`, `src/social/inbox_discovery.py`, `src/mcp_social_server.py`, `src/scheduler/worker.py`
+- **`T-703` (6/6)**: `scripts/agy-daemon`, `src/config.py`, `config/settings.yaml`, `README.md`, `docs/06_deployment_guide.md`, `.agents/skills/social-browser/SKILL.md`
+- **`T-702` (3/3)**: `src/ui/__init__.py`, `src/ui/app.py`, `src/ui/templates/index.html`
+- **禁改路徑檢核**：`Workflow-for-Agent/`、`gates.yml`、`.security-allowlist.yml`、`./media_inbox/`、`./chrome-profile/` → **0 異動**（工作區僅有 Router 產生之 `docs/cache/*`、`docs/checkpoints.json`、`docs/stage_state.json` 未提交更新）。
+
+---
+
+## 5. Minor 觀察項目（不阻擋 Gate 2）
+
+1. **`src/ui/app.py:214`** — `if parsed.path not in ("", "")` 重複字面值 typo（應為 `("", "/")`）；目前行為更嚴格，無資安風險。
+2. **`src/ui/app.py:766`** — `media_thumbnail` 使用 `_validate_relative_inbox_path()` 而未直接重用 `MediaGuard(app_cfg).validate_inbox_subpath(...)`（目前實作對編碼穿越/絕對路徑更嚴格，建議後續統一並補齊 `max_media_size_mb` 一致性）。
+3. **`src/social/inbox_discovery.py:435`** — `discover_inbox_batches()` 參數預設 `include_already_posted: bool = True`（仍會標記 `already_posted=True` 供下游跳過草稿就緒），而 `social_inspect_media` 與 `GET /api/batches` 預設為 `False`；建議於 docstring 註記差異。
+4. **`src/ui/templates/index.html:935`** — 切換 `forceRedraftToggle` 會觸發 `loadBatches()` 並呼叫 `populateMetaForm(updated)`，可能覆蓋使用者尚未儲存的表單編輯；另 `src/ui/app.py:629` CSP 含 `'unsafe-inline'`（因單檔內嵌 script/style，已由 `default-src 'self'` 與零 `innerHTML` 緩解）。
+5. **`src/social/publish_history.py:102`、`src/ui/app.py:159`** — 各有一處限定型 `except OSError: pass`（分別為 lock 檔 `chmod` 與關閉時清除 token 檔之 best-effort 處理），非裸 `except: pass` 亦不影響資料一致性。
+
+---
+
+## 6. 結論
+
+- **Critical**：`0`
+- **Important**：`0`
+- **Minor**：`5`
+- **Verdict**：**`PASS`**（准予進入 `CP-2` 與 Stage 3A `T-705`）
