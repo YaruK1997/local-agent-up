@@ -21,6 +21,7 @@ from src.platforms.base import SocialPlatformAdapter
 from src.platforms.instagram import InstagramWebAdapter
 from src.scheduler.models import JobStatus, ScheduleJob
 from src.scheduler.store import ScheduleStore
+from src.social.publish_history import PublishHistoryStore, compute_batch_fingerprint
 
 logger = logging.getLogger(__name__)
 
@@ -38,12 +39,23 @@ class ScheduleWorker:
         store: ScheduleStore,
         adapter: SocialPlatformAdapter,
         *,
+        history_store: PublishHistoryStore | None = None,
         now_fn: Callable[[], datetime] | None = None,
         sleep_fn: Callable[[float], Awaitable[None]] | None = None,
     ) -> None:
         self.cfg = cfg
         self.store = store
         self.adapter = adapter
+        if history_store is not None:
+            self.history_store = history_store
+        else:
+            _resolve_history_path = getattr(cfg.social, "resolved_publish_history_file", None)
+            history_path = (
+                _resolve_history_path()
+                if callable(_resolve_history_path)
+                else (cfg.social.resolved_screenshots_dir().parent / "publish_history.json")
+            )
+            self.history_store = PublishHistoryStore(history_path)
         self._now_fn = now_fn
         self._sleep_fn = sleep_fn
         self._custom_sleep = sleep_fn is not None
@@ -165,6 +177,30 @@ class ScheduleWorker:
                 resolved_mentions=resolved_mentions,
                 unresolved_mentions=unresolved_mentions,
             )
+            try:
+                fp, file_hashes = compute_batch_fingerprint(job.media_paths)
+            except OSError as exc:
+                logger.warning(
+                    "Failed to compute media fingerprint for job %s: %s", job.job_id, exc
+                )
+                fp, file_hashes = "", []
+            if fp:
+                try:
+                    self.history_store.record_publish(
+                        fingerprint=fp,
+                        file_hashes=file_hashes,
+                        batch_id=job.job_id,
+                        account=job.collaborator or getattr(job, "account", None),
+                        platform=job.platform,
+                        status="PUBLISHED",
+                        schedule_mode="local_queue",
+                        job_id=job.job_id,
+                        timestamp=published_at,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Failed to record publish_history for job %s: %s", job.job_id, exc
+                    )
             return {
                 "job_id": job.job_id,
                 "status": updated.status.value,

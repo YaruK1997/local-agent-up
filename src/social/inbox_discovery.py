@@ -11,6 +11,7 @@ import yaml
 
 from src.browser.guards import GuardError
 from src.social.exif_reader import inspect_image_exif
+from src.social.publish_history import PublishHistoryStore, compute_batch_fingerprint
 
 DEFAULT_ALLOWED_EXTENSIONS: frozenset[str] = frozenset(
     {".jpg", ".jpeg", ".png", ".webp", ".heic", ".mp4", ".mov"}
@@ -51,6 +52,9 @@ class PostBatch:
     carousel_aspect_warning: str | None = None
     exceeds_carousel_limit: bool = False
     has_batch_meta: bool = False
+    already_posted: bool = False
+    fingerprint: str | None = None
+    publish_history_entry: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable dict representation."""
@@ -199,6 +203,7 @@ def _build_batch(
     include_camera_exif: bool,
     max_carousel_items: int,
     has_batch_meta: bool = False,
+    history_store: PublishHistoryStore | None = None,
 ) -> PostBatch:
     rel_paths = [p.relative_to(inbox_root).as_posix() for p in media_files]
     exif_items: list[dict[str, Any]] = []
@@ -226,6 +231,19 @@ def _build_batch(
             "Instagram will crop subsequent slides to match the first slide's aspect ratio."
         )
 
+    fingerprint: str | None = None
+    publish_history_entry: dict[str, Any] | None = None
+    already_posted = False
+    if history_store is not None and media_files:
+        try:
+            fp, _ = compute_batch_fingerprint(media_files)
+        except OSError:
+            fp = ""
+        if fp:
+            fingerprint = fp
+            publish_history_entry = history_store.lookup_fingerprint(fp)
+            already_posted = bool(publish_history_entry)
+
     return PostBatch(
         batch_id=batch_id,
         subdir_name=subdir_name,
@@ -241,6 +259,9 @@ def _build_batch(
         carousel_aspect_warning=carousel_aspect_warning,
         exceeds_carousel_limit=len(media_files) > max_carousel_items,
         has_batch_meta=has_batch_meta,
+        already_posted=already_posted,
+        fingerprint=fingerprint,
+        publish_history_entry=publish_history_entry,
     )
 
 
@@ -260,6 +281,7 @@ def _scan_grandchild_dir(
     batches: list[PostBatch],
     empty_batch_skipped: list[str],
     max_depth_exceeded_warnings: list[str],
+    history_store: PublishHistoryStore | None = None,
 ) -> None:
     if max_depth < 2:
         max_depth_exceeded_warnings.append(f"{subdir_name}/{gc_dir.name}")
@@ -297,6 +319,7 @@ def _scan_grandchild_dir(
                 include_camera_exif=include_camera_exif,
                 max_carousel_items=max_carousel_items,
                 has_batch_meta=gc_has_meta,
+                history_store=history_store,
             )
         )
     else:
@@ -316,6 +339,7 @@ def _scan_subdir(
     batches: list[PostBatch],
     empty_batch_skipped: list[str],
     max_depth_exceeded_warnings: list[str],
+    history_store: PublishHistoryStore | None = None,
 ) -> None:
     query_info = extract_coser_query(subdir.name)
     candidates = match_known_handles(query_info["coser_search_query"], known_handles_path)
@@ -353,6 +377,7 @@ def _scan_subdir(
                     include_camera_exif=include_camera_exif,
                     max_carousel_items=max_carousel_items,
                     has_batch_meta=parent_has_meta,
+                    history_store=history_store,
                 )
             )
         else:
@@ -373,6 +398,7 @@ def _scan_subdir(
                 include_camera_exif=include_camera_exif,
                 max_carousel_items=max_carousel_items,
                 has_batch_meta=parent_has_meta,
+                history_store=history_store,
             )
         )
 
@@ -392,6 +418,7 @@ def _scan_subdir(
             batches=batches,
             empty_batch_skipped=empty_batch_skipped,
             max_depth_exceeded_warnings=max_depth_exceeded_warnings,
+            history_store=history_store,
         )
 
 
@@ -404,6 +431,8 @@ def discover_inbox_batches(
     include_camera_exif: bool = True,
     max_depth: int = 2,
     max_carousel_items: int = 10,
+    history_store: PublishHistoryStore | None = None,
+    include_already_posted: bool = True,
 ) -> dict[str, Any]:
     """Scan media_inbox/ (up to max_depth=2) into ordered PostBatch dicts."""
     inbox_root = Path(inbox_dir).expanduser().resolve()
@@ -453,6 +482,7 @@ def discover_inbox_batches(
                     calendar_path=calendar_path,
                     include_camera_exif=include_camera_exif,
                     max_carousel_items=max_carousel_items,
+                    history_store=history_store,
                 )
             )
         elif resolved_target == inbox_root:
@@ -475,6 +505,7 @@ def discover_inbox_batches(
                         batches=batches,
                         empty_batch_skipped=empty_batch_skipped,
                         max_depth_exceeded_warnings=max_depth_exceeded_warnings,
+                        history_store=history_store,
                     )
         else:
             rel = resolved_target.relative_to(inbox_root)
@@ -506,6 +537,7 @@ def discover_inbox_batches(
                     batches=batches,
                     empty_batch_skipped=empty_batch_skipped,
                     max_depth_exceeded_warnings=max_depth_exceeded_warnings,
+                    history_store=history_store,
                 )
             else:
                 _scan_subdir(
@@ -520,6 +552,7 @@ def discover_inbox_batches(
                     batches=batches,
                     empty_batch_skipped=empty_batch_skipped,
                     max_depth_exceeded_warnings=max_depth_exceeded_warnings,
+                    history_store=history_store,
                 )
     else:
         entries = sorted(
@@ -541,12 +574,26 @@ def discover_inbox_batches(
                     batches=batches,
                     empty_batch_skipped=empty_batch_skipped,
                     max_depth_exceeded_warnings=max_depth_exceeded_warnings,
+                    history_store=history_store,
                 )
 
-    return {
+    skipped_already_posted: list[str] = []
+    if history_store is not None and not include_already_posted:
+        filtered_batches: list[PostBatch] = []
+        for batch in batches:
+            if batch.already_posted:
+                skipped_already_posted.append(batch.batch_id)
+            else:
+                filtered_batches.append(batch)
+        batches = filtered_batches
+
+    result: dict[str, Any] = {
         "inbox_dir": str(inbox_root),
         "batch_count": len(batches),
         "batches": [b.to_dict() for b in batches],
         "empty_batch_skipped": empty_batch_skipped,
         "max_depth_exceeded_warnings": max_depth_exceeded_warnings,
     }
+    if history_store is not None:
+        result["skipped_already_posted"] = skipped_already_posted
+    return result

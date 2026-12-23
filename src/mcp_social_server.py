@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 import inspect
 import json
+import logging
 from pathlib import Path
 import shutil
 from typing import Any
@@ -40,13 +41,38 @@ from src.social.inbox_discovery import (
     extract_coser_query,
     match_known_handles,
 )
+from src.social.publish_history import PublishHistoryStore, compute_batch_fingerprint
 from src.social.template_engine import TemplateRenderResult, load_template, render_template
 from src.social.verifier import VerificationReport, run_pre_stage_verification
+
+logger = logging.getLogger(__name__)
 
 cfg = load_config()
 controller = ChromeCDPController(cfg)
 approvals = PublishApprovalStore(ttl_seconds=900)
 schedule_store = ScheduleStore(cfg.scheduler.resolved_queue_file())
+def _resolve_publish_history_path() -> Path:
+    resolver = getattr(cfg.social, "resolved_publish_history_file", None)
+    if callable(resolver):
+        return resolver()
+    return cfg.social.resolved_screenshots_dir().parent / "publish_history.json"
+
+
+publish_history_file = _resolve_publish_history_path()
+publish_history_store = PublishHistoryStore(publish_history_file)
+_default_publish_history_store = publish_history_store
+
+
+def _get_publish_history_store() -> PublishHistoryStore:
+    """Return active history store, honoring monkeypatched store or cfg changes."""
+    if publish_history_store is not _default_publish_history_store:
+        return publish_history_store
+    target_path = _resolve_publish_history_path()
+    if target_path != publish_history_store.history_file:
+        return PublishHistoryStore(target_path)
+    return publish_history_store
+_staged_history_meta: dict[str, dict[str, Any]] = {}
+_MAX_STAGED_HISTORY_META = 256
 adapters: dict[str, SocialPlatformAdapter] = {
     "instagram": InstagramWebAdapter(controller=controller, approvals=approvals),
 }
@@ -64,6 +90,13 @@ def _get_adapter(platform: str) -> SocialPlatformAdapter:
 
 def _json_reply(payload: dict[str, Any]) -> str:
     return json.dumps(payload, ensure_ascii=False, indent=2)
+
+
+def _remember_staged_history_meta(token: str, meta: dict[str, Any]) -> None:
+    if len(_staged_history_meta) >= _MAX_STAGED_HISTORY_META:
+        oldest_key = next(iter(_staged_history_meta))
+        _staged_history_meta.pop(oldest_key, None)
+    _staged_history_meta[token] = dict(meta)
 
 
 def _generate_local_schedule_preview(media_path: Path, out_dir: Path) -> Path:
@@ -271,8 +304,9 @@ async def social_inspect_media(
     auto_search_ig: bool = False,
     schedule_start: str | None = None,
     schedule_interval_hours: float | None = None,
+    include_already_posted: bool = False,
 ) -> str:
-    """Inspect media_inbox/ offline (no Chrome): GPS-stripped EXIF, event calendar match, subdir/grandchild batches, and optional read-only draft preview (auto_search_ig connects existing CDP only)."""
+    """Inspect media_inbox/ offline (no Chrome): GPS-stripped EXIF, event calendar match, subdir/grandchild batches, publish_history dedup, and optional draft preview (auto_search_ig uses existing CDP)."""
     try:
         guard = MediaGuard(cfg)
         inbox_dir = guard.inbox_dir
@@ -305,13 +339,24 @@ async def social_inspect_media(
                     calendar_path=calendar_path,
                     include_camera_exif=include_camera_exif,
                 )
+                try:
+                    fp, _ = compute_batch_fingerprint([target])
+                except OSError:
+                    fp = ""
+                history_entry = _get_publish_history_store().lookup_fingerprint(fp) if fp else None
+                is_already_posted = bool(history_entry)
                 reply: dict[str, Any] = {
                     "status": "ok",
                     "mode": "single_file",
                     "file": str(target),
                     "exif": exif_info,
                     "gps_stripped": True,
+                    "fingerprint": fp or None,
+                    "already_posted": is_already_posted,
+                    "publish_history_entry": history_entry,
                 }
+                if is_already_posted and not include_already_posted:
+                    reply["already_posted_skipped"] = 1
                 if include_draft_preview:
                     subdir, grandchild = _derive_meta_dirs(target, inbox_dir)
                     batch_meta = load_batch_meta(
@@ -353,6 +398,10 @@ async def social_inspect_media(
                         max_carousel_items=cfg.social.max_carousel_items,
                         include_camera_exif=include_camera_exif,
                         timezone_name=tz,
+                        already_posted=is_already_posted,
+                        fingerprint=fp or None,
+                        publish_history_entry=history_entry,
+                        force_redraft=include_already_posted,
                     )
                     draft.pop("confirm_token", None)
                     if auto_search_ig:
@@ -372,7 +421,12 @@ async def social_inspect_media(
             include_camera_exif=include_camera_exif,
             max_depth=cfg.social.max_inbox_depth,
             max_carousel_items=cfg.social.max_carousel_items,
+            history_store=_get_publish_history_store(),
+            include_already_posted=include_already_posted,
         )
+        skipped_already_posted = batch_data.get("skipped_already_posted") or []
+        if skipped_already_posted:
+            batch_data["already_posted_skipped"] = len(skipped_already_posted)
         if include_draft_preview:
             batches: list[dict[str, Any]] = list(batch_data.get("batches") or [])
             metas: list[dict[str, Any]] = []
@@ -436,6 +490,10 @@ async def social_inspect_media(
                     max_carousel_items=cfg.social.max_carousel_items,
                     include_camera_exif=include_camera_exif,
                     timezone_name=tz,
+                    already_posted=bool(batch.get("already_posted")),
+                    fingerprint=batch.get("fingerprint"),
+                    publish_history_entry=batch.get("publish_history_entry"),
+                    force_redraft=include_already_posted,
                 )
                 draft.pop("confirm_token", None)
                 batch["draft_preview"] = draft
@@ -579,8 +637,9 @@ async def social_stage_post(
     photo_tag_scope: str | None = None,
     batch_id: str | None = None,
     dry_run: bool = False,
+    force_redraft: bool = False,
 ) -> str:
-    """Stage a post (or template_id) from media_inbox/ with tags, @mentions, collab, photo_tag_handles, verify, schedule_at, or dry_run=True (offline 0600 draft, no Chrome/token)."""
+    """Stage a post (or template_id) from media_inbox/ with tags, @mentions, collab, photo_tag_handles, verify, schedule_at, force_redraft, or dry_run=True (offline 0600 draft, no token)."""
     if dry_run:
         try:
             if not media_paths:
@@ -598,6 +657,27 @@ async def social_stage_post(
                         f"Unsupported media extension {target.suffix!r} for {raw_path}."
                     )
                 validated_paths.append(target)
+
+            try:
+                fp, _ = compute_batch_fingerprint(validated_paths)
+            except OSError:
+                fp = ""
+            history_entry = _get_publish_history_store().lookup_fingerprint(fp) if fp else None
+            if history_entry and not force_redraft:
+                return _json_reply(
+                    {
+                        "status": "already_posted",
+                        "dry_run": True,
+                        "already_posted": True,
+                        "fingerprint": fp,
+                        "publish_history_entry": history_entry,
+                        "ready_to_stage": False,
+                        "error": (
+                            "Batch already posted/scheduled in publish_history; "
+                            "pass force_redraft=True to re-stage."
+                        ),
+                    }
+                )
 
             subdir, grandchild = _derive_meta_dirs(validated_paths[0], inbox_dir)
             tz = cfg.scheduler.default_timezone
@@ -729,6 +809,10 @@ async def social_stage_post(
                 max_carousel_items=cfg.social.max_carousel_items,
                 include_camera_exif=True,
                 timezone_name=tz,
+                already_posted=bool(history_entry),
+                fingerprint=fp or None,
+                publish_history_entry=history_entry,
+                force_redraft=force_redraft,
             )
             draft.pop("confirm_token", None)
             if dry_run_warnings:
@@ -854,6 +938,25 @@ async def social_stage_post(
             mentions=mentions,
         )
         validated_files = controller.media_guard.validate_media_paths(media_paths)
+        try:
+            fp, file_hashes = compute_batch_fingerprint(validated_files)
+        except OSError:
+            fp, file_hashes = "", []
+        history_entry = _get_publish_history_store().lookup_fingerprint(fp) if fp else None
+        if history_entry and not force_redraft:
+            return _json_reply(
+                {
+                    "status": "already_posted",
+                    "already_posted": True,
+                    "fingerprint": fp,
+                    "publish_history_entry": history_entry,
+                    "ready_to_stage": False,
+                    "error": (
+                        "Batch already posted/scheduled in publish_history; "
+                        "pass force_redraft=True to re-stage."
+                    ),
+                }
+            )
 
         parsed_dt = None
         if schedule_at is not None and eff_schedule_mode == "local_queue":
@@ -1023,6 +1126,20 @@ async def social_stage_post(
                 res["collaborator"] = norm_collaborator
             if batch_id is not None and "batch_id" not in res:
                 res["batch_id"] = batch_id
+            token = res.get("confirm_token")
+            if isinstance(token, str) and token and fp:
+                _remember_staged_history_meta(
+                    token,
+                    {
+                        "fingerprint": fp,
+                        "file_hashes": file_hashes,
+                        "batch_id": batch_id if batch_id is not None else res.get("batch_id"),
+                        "account": norm_collaborator,
+                        "platform": adapter.platform_name,
+                        "schedule_mode": eff_schedule_mode,
+                        "schedule_at": schedule_at,
+                    },
+                )
         return _json_reply(res)
     except Exception as exc:
         return _json_reply({"status": "error", "error": str(exc)})
@@ -1054,7 +1171,66 @@ async def social_publish_staged(
             )
 
         adapter = _get_adapter(platform)
+        meta = _staged_history_meta.pop(confirm_token, None)
         res = await adapter.publish_staged(confirm_token=confirm_token)
+        if isinstance(res, dict):
+            res_status = str(res.get("status") or "").strip().lower()
+            eff_mode = str(
+                res.get("schedule_mode")
+                or (meta.get("schedule_mode") if meta else "")
+                or ""
+            ).strip().lower()
+            ledger_status: str | None = None
+            if res_status == "published":
+                ledger_status = "PUBLISHED"
+            elif res_status == "scheduled" and eff_mode == "ig_native":
+                ledger_status = "SCHEDULED"
+
+            if ledger_status is not None:
+                fp = str(meta.get("fingerprint") or "") if meta else ""
+                file_hashes = list(meta.get("file_hashes") or []) if meta else []
+                if not fp:
+                    fallback_media = res.get("media_files") or []
+                    if isinstance(fallback_media, list) and fallback_media:
+                        try:
+                            fp, file_hashes = compute_batch_fingerprint(fallback_media)
+                        except OSError:
+                            fp, file_hashes = "", []
+                if fp:
+                    try:
+                        _get_publish_history_store().record_publish(
+                            fingerprint=fp,
+                            file_hashes=file_hashes,
+                            batch_id=(
+                                meta.get("batch_id") if meta else res.get("batch_id")
+                            ),
+                            account=(
+                                meta.get("account") if meta else res.get("collaborator")
+                            ),
+                            platform=str(
+                                (meta.get("platform") if meta else None)
+                                or res.get("platform")
+                                or adapter.platform_name
+                            ),
+                            status=ledger_status,
+                            schedule_mode=(
+                                (meta.get("schedule_mode") if meta else None)
+                                or res.get("schedule_mode")
+                            ),
+                            schedule_at=(
+                                (meta.get("schedule_at") if meta else None)
+                                or res.get("schedule_at")
+                            ),
+                        )
+                        res["publish_history_recorded"] = True
+                    except Exception as exc:
+                        logger.warning(
+                            "Failed to record publish_history after %s: %s",
+                            res_status,
+                            exc,
+                        )
+                        res["publish_history_recorded"] = False
+                        res["publish_history_warning"] = str(exc)
         return _json_reply(res)
     except Exception as exc:
         return _json_reply({"status": "error", "error": str(exc)})
