@@ -530,6 +530,10 @@ def build_batch_draft(
     max_carousel_items: int = 10,
     include_camera_exif: bool = True,
     timezone_name: str = DEFAULT_TIMEZONE,
+    already_posted: bool = False,
+    fingerprint: str | None = None,
+    publish_history_entry: dict[str, Any] | None = None,
+    force_redraft: bool = False,
 ) -> dict[str, Any]:
     """Build an offline IG draft dict enforcing 3-tier precedence, conflict checks, and caption limits."""
     tpl_dir = templates_dir if templates_dir is not None else DEFAULT_TEMPLATES_DIR
@@ -721,6 +725,16 @@ def build_batch_draft(
     if carousel_aspect_warning:
         warnings.append(carousel_aspect_warning)
 
+    eff_fingerprint = (
+        fingerprint if fingerprint is not None else batch_dict.get("fingerprint")
+    )
+    eff_history_entry = (
+        publish_history_entry
+        if publish_history_entry is not None
+        else batch_dict.get("publish_history_entry")
+    )
+    eff_already_posted = bool(already_posted or batch_dict.get("already_posted"))
+
     if validation_errors:
         status = "invalid"
         ready_to_stage = False
@@ -734,11 +748,31 @@ def build_batch_draft(
         status = "ready"
         ready_to_stage = True
 
+    skipped_already_posted = False
+    if eff_already_posted:
+        if not force_redraft:
+            skipped_already_posted = True
+            ready_to_stage = False
+            warnings.append(
+                "Batch already posted/scheduled in publish_history; pass force_redraft=True to re-draft"
+            )
+            if status != "invalid":
+                status = "already_posted"
+        else:
+            skipped_already_posted = False
+            warnings.append(
+                "force_redraft=True: overriding existing publish_history entry"
+            )
+
     return {
         "batch_id": resolved_batch_id,
         "status": status,
         "ready_to_stage": ready_to_stage,
         "needs_confirm": needs_confirm,
+        "already_posted": eff_already_posted,
+        "fingerprint": eff_fingerprint,
+        "publish_history_entry": eff_history_entry,
+        "skipped_already_posted": skipped_already_posted,
         "template_id": template["template_id"],
         "media_paths": resolved_media,
         "media_count": len(resolved_media),
@@ -790,8 +824,12 @@ def render_draft_markdown(draft: dict[str, Any]) -> str:
         f"- **Photo tag**: `{fields.get('photo_tag_handle')}` (scope: `{fields.get('photo_tag_scope')}`)",
         f"- **Aspect ratio**: `{fields.get('aspect_ratio')}`",
         f"- **Schedule**: mode=`{draft.get('schedule_mode')}`, at=`{draft.get('schedule_at')}`",
-        "",
     ]
+    if draft.get("already_posted") or draft.get("fingerprint"):
+        lines.append(f"- **Already posted**: `{draft.get('already_posted', False)}`")
+        if draft.get("fingerprint"):
+            lines.append(f"- **Fingerprint**: `{draft.get('fingerprint')}`")
+    lines.append("")
 
     media_paths = draft.get("media_paths") or []
     if media_paths:
