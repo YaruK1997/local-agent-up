@@ -1,21 +1,21 @@
 {
   "schema_version": "1.0",
-  "updated_at": "2026-12-23T05:55:58+00:00",
+  "updated_at": "2026-12-23T06:15:11+00:00",
   "files": {
     "src/__init__.py": {
       "sha256": "sha256:e00ff234c235bc51437125151617a551cd0e57cbf2ff842591d542795494b68e",
       "symbols": []
     },
     "src/agent_core.py": {
-      "sha256": "sha256:c13ae7b31ae63e408d2602cbfd7b5bec4fb3fd9880ef3995f3d4837b0e6a974e",
+      "sha256": "sha256:ce3a3254f2877906223a8db86d7c995799540a6af3603f186d5875529a00122f",
       "symbols": [
         {
           "kind": "function",
           "name": "build_local_agent_config",
           "signature": "def build_local_agent_config(cfg: AppConfig | None=None) -> LocalOpenAIAgentConfig",
           "lines": [
-            33,
-            50
+            35,
+            52
           ],
           "doc_head": ""
         },
@@ -24,8 +24,8 @@
           "name": "run_prompt",
           "signature": "def run_prompt(prompt: str) -> str",
           "lines": [
-            53,
-            62
+            55,
+            64
           ],
           "doc_head": ""
         },
@@ -34,8 +34,8 @@
           "name": "interactive_repl",
           "signature": "def interactive_repl() -> None",
           "lines": [
-            65,
-            83
+            67,
+            85
           ],
           "doc_head": ""
         },
@@ -44,8 +44,8 @@
           "name": "main",
           "signature": "def main() -> None",
           "lines": [
-            86,
-            90
+            88,
+            92
           ],
           "doc_head": ""
         }
@@ -422,15 +422,15 @@
       ]
     },
     "src/mcp_social_server.py": {
-      "sha256": "sha256:4d0e64f5f8ccf111866587e8ee78a580504ce4b561e3863660a4294c777dadfe",
+      "sha256": "sha256:5fc3f4b15abfe38b5ae1971018ea7177fcb8932bb7aa366b4617e64e9097c6df",
       "symbols": [
         {
           "kind": "function",
           "name": "_get_adapter",
           "signature": "def _get_adapter(platform: str) -> SocialPlatformAdapter",
           "lines": [
-            46,
-            51
+            57,
+            62
           ],
           "doc_head": ""
         },
@@ -439,8 +439,8 @@
           "name": "_json_reply",
           "signature": "def _json_reply(payload: dict[str, Any]) -> str",
           "lines": [
-            54,
-            55
+            65,
+            66
           ],
           "doc_head": ""
         },
@@ -449,8 +449,8 @@
           "name": "_generate_local_schedule_preview",
           "signature": "def _generate_local_schedule_preview(media_path: Path, out_dir: Path) -> Path",
           "lines": [
-            58,
-            77
+            69,
+            88
           ],
           "doc_head": "Create a PNG thumbnail preview for an image, or copy non-image media as fallback."
         },
@@ -459,18 +459,48 @@
           "name": "_serialize_job",
           "signature": "def _serialize_job(job: ScheduleJob) -> dict[str, Any]",
           "lines": [
-            80,
-            85
+            91,
+            96
           ],
           "doc_head": "Serialize a ScheduleJob while masking any active single-use confirm_token."
+        },
+        {
+          "kind": "function",
+          "name": "_derive_meta_dirs",
+          "signature": "def _derive_meta_dirs(target_path: Path, inbox_dir: Path) -> tuple[str | None, str | None]",
+          "lines": [
+            99,
+            107
+          ],
+          "doc_head": "Return (subdir, grandchild) names for target_path relative to inbox_dir."
+        },
+        {
+          "kind": "function",
+          "name": "_parse_stagger_start",
+          "signature": "def _parse_stagger_start(raw: str, timezone_name: str) -> datetime",
+          "lines": [
+            110,
+            117
+          ],
+          "doc_head": "Parse an ISO-8601 start timestamp, attaching timezone_name when naive."
+        },
+        {
+          "kind": "function",
+          "name": "_run_optional_ig_search_for_drafts",
+          "signature": "def _run_optional_ig_search_for_drafts(pairs: list[tuple[dict[str, Any], dict[str, Any]]]) -> None",
+          "lines": [
+            135,
+            191
+          ],
+          "doc_head": "Optionally query Top-5 IG accounts via existing CDP only for unresolved drafts."
         },
         {
           "kind": "function",
           "name": "browser_open",
           "signature": "def browser_open(url: str) -> str",
           "lines": [
-            89,
-            95
+            195,
+            201
           ],
           "doc_head": "Open an allowed HTTP(S) URL in the persistent Chrome browser."
         },
@@ -479,8 +509,8 @@
           "name": "browser_snapshot",
           "signature": "def browser_snapshot(max_nodes: int=120) -> str",
           "lines": [
-            99,
-            111
+            205,
+            217
           ],
           "doc_head": "Capture a compact interactive element list ([uid] role \"label\") for the active tab."
         },
@@ -489,8 +519,8 @@
           "name": "browser_act",
           "signature": "def browser_act(action: str, uid: str | None=None, text: str | None=None) -> str",
           "lines": [
-            115,
-            121
+            221,
+            227
           ],
           "doc_head": "Interact with the page. action: click | type | scroll_down | scroll_up | press."
         },
@@ -499,8 +529,8 @@
           "name": "browser_upload",
           "signature": "def browser_upload(file_paths: list[str], uid: str | None=None) -> str",
           "lines": [
-            125,
-            131
+            231,
+            237
           ],
           "doc_head": "Upload validated media file(s) from media_inbox/ into a file input on the page."
         },
@@ -509,48 +539,48 @@
           "name": "browser_screenshot",
           "signature": "def browser_screenshot(analyze_prompt: str | None=None, local_image_path: str | None=None) -> str",
           "lines": [
-            135,
-            156
+            241,
+            262
           ],
           "doc_head": "Take a browser screenshot (or inspect a local image in media_inbox/) optionally using local Gemma 4 E4B vision."
         },
         {
           "kind": "function",
           "name": "social_inspect_media",
-          "signature": "def social_inspect_media(path: str | None=None, include_camera_exif: bool=True) -> str",
+          "signature": "def social_inspect_media(path: str | None=None, include_camera_exif: bool=True, include_draft_preview: bool=False, template_id: str | None=None, auto_search_ig: bool=False, schedule_start: str | None=None, schedule_interval_hours: float | None=None) -> str",
           "lines": [
-            160,
-            212
+            266,
+            449
           ],
-          "doc_head": "Inspect media_inbox/ offline (no Chrome): read GPS-stripped EXIF, match event calendar dates, and discover subdir/grandchild post batches with aspect warnings."
+          "doc_head": "Inspect media_inbox/ offline (no Chrome): GPS-stripped EXIF, event calendar match, subdir/grandchild batches, and optional read-only draft preview (auto_search_ig connects existing CDP only)."
         },
         {
           "kind": "function",
           "name": "social_read",
           "signature": "def social_read(target: str='feed', limit: int=5, platform: str='instagram') -> str",
           "lines": [
-            216,
-            320
+            453,
+            557
           ],
           "doc_head": "Read social media state. target: 'session', 'feed', '@username', 'search:<query>', 'inbox_search:<subdir>', or a post URL."
         },
         {
           "kind": "function",
           "name": "social_stage_post",
-          "signature": "def social_stage_post(media_paths: list[str], caption: str='', aspect_ratio: str='original', alt_text: str | None=None, location: str | None=None, platform: str='instagram', hashtags: list[str] | None=None, hashtag_placement: str='block', mentions: list[str] | None=None, mention_mode: str='typeahead', schedule_at: str | None=None, schedule_mode: str='local_queue', template_id: str | None=None, template_vars: dict[str, Any] | None=None, collaborator: str | None=None, verify_before_stage: bool=True, photo_tag_handles: list[str] | None=None, photo_tag_scope: str | None=None, batch_id: str | None=None) -> str",
+          "signature": "def social_stage_post(media_paths: list[str], caption: str='', aspect_ratio: str | None=None, alt_text: str | None=None, location: str | None=None, platform: str='instagram', hashtags: list[str] | None=None, hashtag_placement: str | None=None, mentions: list[str] | None=None, mention_mode: str | None=None, schedule_at: str | None=None, schedule_mode: str | None=None, template_id: str | None=None, template_vars: dict[str, Any] | None=None, collaborator: str | None=None, verify_before_stage: bool=True, photo_tag_handles: list[str] | None=None, photo_tag_scope: str | None=None, batch_id: str | None=None, dry_run: bool=False) -> str",
           "lines": [
-            324,
-            595
+            561,
+            1028
           ],
-          "doc_head": "Stage a post (or template_id) with media_inbox/ files, hashtags, @mentions, collaborator, photo_tag_handles, pre-stage verify, and schedule_at. Returns preview and confirm_token."
+          "doc_head": "Stage a post (or template_id) from media_inbox/ with tags, @mentions, collab, photo_tag_handles, verify, schedule_at, or dry_run=True (offline 0600 draft, no Chrome/token)."
         },
         {
           "kind": "function",
           "name": "social_publish_staged",
           "signature": "def social_publish_staged(confirm_token: str, platform: str='instagram') -> str",
           "lines": [
-            599,
-            627
+            1032,
+            1060
           ],
           "doc_head": "Confirm and publish or schedule a previously staged post using confirm_token after user approval."
         },
@@ -559,8 +589,8 @@
           "name": "social_schedule_manage",
           "signature": "def social_schedule_manage(action: str='list', job_id: str | None=None) -> str",
           "lines": [
-            631,
-            698
+            1064,
+            1131
           ],
           "doc_head": "Manage local scheduled posts. action: 'list' | 'status' | 'cancel' | 'retry'; pass job_id for status, cancel, or retry."
         },
@@ -569,8 +599,8 @@
           "name": "main",
           "signature": "def main() -> None",
           "lines": [
-            701,
-            702
+            1134,
+            1135
           ],
           "doc_head": ""
         }
@@ -602,15 +632,15 @@
       ]
     },
     "src/platforms/instagram.py": {
-      "sha256": "sha256:d205eb9e197615614b88e3b5fd31e472778d77586f04af7904d3f1e7193931ac",
+      "sha256": "sha256:f02ddb63b61e9425de67f8ab983c6ffa86f2e534faf9914d475a8d828d2836d3",
       "symbols": [
         {
           "kind": "function",
           "name": "_find_first_visible",
           "signature": "def _find_first_visible(root: Page | Locator, selectors: list[str], timeout_ms: int=4000) -> Locator | None",
           "lines": [
-            172,
-            188
+            185,
+            201
           ],
           "doc_head": "Returns the first visible locator matching any selector in order."
         },
@@ -619,8 +649,8 @@
           "name": "_button_selectors",
           "signature": "def _button_selectors(labels: list[str]) -> list[str]",
           "lines": [
-            191,
-            199
+            204,
+            212
           ],
           "doc_head": ""
         },
@@ -629,18 +659,28 @@
           "name": "_exact_button_selectors",
           "signature": "def _exact_button_selectors(labels: list[str]) -> list[str]",
           "lines": [
-            202,
-            209
+            215,
+            222
           ],
           "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_submenu_post_selectors",
+          "signature": "def _submenu_post_selectors(labels: list[str]) -> list[str]",
+          "lines": [
+            225,
+            249
+          ],
+          "doc_head": "Return scoped exact submenu selectors excluding sidebar nav icons and loose feed matches."
         },
         {
           "kind": "function",
           "name": "_option_matches_handle",
           "signature": "def _option_matches_handle(raw_text: str, target_handle: str) -> bool",
           "lines": [
-            212,
-            222
+            252,
+            262
           ],
           "doc_head": "Return True iff option text contains an exact case-insensitive match for @handle."
         },
@@ -649,8 +689,8 @@
           "name": "_normalize_photo_tag_handles",
           "signature": "def _normalize_photo_tag_handles(photo_tag_handles: list[str] | None, max_tags: int=20) -> list[str]",
           "lines": [
-            225,
-            244
+            265,
+            284
           ],
           "doc_head": "Validate, strip leading '@', case-insensitively dedupe preserving order, and enforce max_tags."
         },
@@ -659,8 +699,8 @@
           "name": "_score_search_candidate",
           "signature": "def _score_search_candidate(query: str, handle: str, display_name: str, subtitle: str, rank: int) -> float",
           "lines": [
-            247,
-            269
+            287,
+            309
           ],
           "doc_head": "Compute a deterministic relevance score in [0.1, 1.0] for an IG search candidate."
         },
@@ -684,8 +724,8 @@
             "publish_staged"
           ],
           "lines": [
-            272,
-            1602
+            312,
+            1660
           ],
           "doc_head": "Drives Instagram Web reliably using CDP + bilingual selectors + human-in-the-loop publishing."
         }
@@ -957,6 +997,241 @@
         }
       ]
     },
+    "src/social/draft_builder.py": {
+      "sha256": "sha256:840b40c35c42bc53b7192c961b5560414e50933e1aa24b21681b001c833e8cb0",
+      "symbols": [
+        {
+          "kind": "function",
+          "name": "_assert_path_inside",
+          "signature": "def _assert_path_inside(candidate: Path, root: Path, label: str) -> Path",
+          "lines": [
+            89,
+            95
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_resolve_inbox_dir",
+          "signature": "def _resolve_inbox_dir(raw: Path | str, inbox_root: Path, label: str, *, base: Path | None=None) -> Path",
+          "lines": [
+            98,
+            115
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_get_tz",
+          "signature": "def _get_tz(timezone_name: str) -> ZoneInfo",
+          "lines": [
+            118,
+            122
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_parse_iso_datetime",
+          "signature": "def _parse_iso_datetime(raw: Any, timezone_name: str=DEFAULT_TIMEZONE) -> datetime",
+          "lines": [
+            125,
+            136
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_validate_handle",
+          "signature": "def _validate_handle(value: Any, field_name: str, *, allow_empty: bool) -> str | None",
+          "lines": [
+            139,
+            155
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_validate_strict_int",
+          "signature": "def _validate_strict_int(value: Any, field_name: str, min_val: int, max_val: int | None=None) -> int | None",
+          "lines": [
+            158,
+            166
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_validate_interval_hours",
+          "signature": "def _validate_interval_hours(value: Any, field_name: str='schedule_interval_hours') -> float | None",
+          "lines": [
+            169,
+            177
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_validate_meta_field",
+          "signature": "def _validate_meta_field(key: str, value: Any, *, templates_dir: Path | str, timezone_name: str) -> Any",
+          "lines": [
+            180,
+            237
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_validate_meta_mapping",
+          "signature": "def _validate_meta_mapping(raw: dict[str, Any], *, source: str, templates_dir: Path | str, timezone_name: str, check_schedule_pair: bool=True) -> dict[str, Any]",
+          "lines": [
+            240,
+            262
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_assert_schedule_pair_and_date",
+          "signature": "def _assert_schedule_pair_and_date(meta: dict[str, Any], *, source: str) -> None",
+          "lines": [
+            265,
+            274
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_read_single_batch_meta",
+          "signature": "def _read_single_batch_meta(dir_path: Path, inbox_root: Path, *, templates_dir: Path | str, timezone_name: str) -> dict[str, Any]",
+          "lines": [
+            277,
+            312
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "load_batch_meta",
+          "signature": "def load_batch_meta(subdir: Path | str | None, grandchild: Path | str | None, inbox_root: Path | str, *, templates_dir: Path | str | None=None, timezone_name: str=DEFAULT_TIMEZONE) -> dict[str, Any]",
+          "lines": [
+            315,
+            347
+          ],
+          "doc_head": "Load and merge parent (<subdir>) and child (<grandchild>) batch_meta.yaml files."
+        },
+        {
+          "kind": "function",
+          "name": "compute_staggered_schedule",
+          "signature": "def compute_staggered_schedule(schedule_start: str, interval_hours: float, batch_ids: list[str], *, timezone_name: str=DEFAULT_TIMEZONE) -> dict[str, str]",
+          "lines": [
+            350,
+            365
+          ],
+          "doc_head": "Assign lexicographically staggered ISO-8601 schedule timestamps across batch IDs."
+        },
+        {
+          "kind": "function",
+          "name": "build_draft_slug",
+          "signature": "def build_draft_slug(batch_id: str, explicit_slug: str | None=None) -> str",
+          "lines": [
+            368,
+            392
+          ],
+          "doc_head": "Validate and map batch_id or explicit_slug to a safe flat draft filename slug."
+        },
+        {
+          "kind": "function",
+          "name": "_inspect_media_fallback",
+          "signature": "def _inspect_media_fallback(media_paths: list[str], calendar_path: Path | str | None, include_camera_exif: bool, warnings: list[str]) -> tuple[list[dict[str, Any]], dict[str, Any] | None, str | None]",
+          "lines": [
+            395,
+            433
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_extract_auto_fields",
+          "signature": "def _extract_auto_fields(exif_summary: list[dict[str, Any]], matched_event: dict[str, Any] | None) -> tuple[dict[str, Any], dict[str, str]]",
+          "lines": [
+            436,
+            458
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_values_conflict",
+          "signature": "def _values_conflict(key: str, override_val: Any, auto_val: Any) -> bool",
+          "lines": [
+            461,
+            474
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_render_placeholder_caption",
+          "signature": "def _render_placeholder_caption(template: dict[str, Any], fields: dict[str, Any], extra_hashtags: list[str], validation_errors: list[str]) -> tuple[str, list[str]]",
+          "lines": [
+            477,
+            517
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "build_batch_draft",
+          "signature": "def build_batch_draft(batch: dict[str, Any] | None=None, media_paths: list[str] | None=None, batch_id: str | None=None, batch_meta: dict[str, Any] | None=None, explicit_overrides: dict[str, Any] | None=None, known_handles_path: Path | str | None=None, calendar_path: Path | str | None=None, templates_dir: Path | str | None=None, stagger_schedule_at: str | None=None, max_carousel_items: int=10, include_camera_exif: bool=True, timezone_name: str=DEFAULT_TIMEZONE) -> dict[str, Any]",
+          "lines": [
+            520,
+            772
+          ],
+          "doc_head": "Build an offline IG draft dict enforcing 3-tier precedence, conflict checks, and caption limits."
+        },
+        {
+          "kind": "function",
+          "name": "render_draft_markdown",
+          "signature": "def render_draft_markdown(draft: dict[str, Any]) -> str",
+          "lines": [
+            775,
+            822
+          ],
+          "doc_head": "Render a draft dictionary as a human-readable Markdown summary (never includes tokens)."
+        },
+        {
+          "kind": "function",
+          "name": "_atomic_write_text",
+          "signature": "def _atomic_write_text(target: Path, content: str) -> None",
+          "lines": [
+            825,
+            839
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_strip_confirm_tokens",
+          "signature": "def _strip_confirm_tokens(value: Any) -> Any",
+          "lines": [
+            842,
+            849
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "save_draft_bundle",
+          "signature": "def save_draft_bundle(draft: dict[str, Any], drafts_dir: Path | str, *, explicit_slug: str | None=None) -> dict[str, str]",
+          "lines": [
+            852,
+            879
+          ],
+          "doc_head": "Atomically save <slug>.json and <slug>.md (mode 0600, no confirm_token) in drafts_dir."
+        }
+      ]
+    },
     "src/social/exif_reader.py": {
       "sha256": "sha256:fffe4a2abfb8b01136f5523489bd2e4b44a3cdb68573f9fcbf30140c06ba457e",
       "symbols": [
@@ -1043,7 +1318,7 @@
       ]
     },
     "src/social/inbox_discovery.py": {
-      "sha256": "sha256:9be92e4c1ab3fa33db9676eee946941d4f3e045fea0926e477721962c80ff46c",
+      "sha256": "sha256:bfffd725ea45f695495ad2f7715fb26da0401b1e73362e9aedf1bbb0328579b6",
       "symbols": [
         {
           "kind": "class",
@@ -1052,8 +1327,8 @@
             "to_dict"
           ],
           "lines": [
-            36,
-            55
+            37,
+            57
           ],
           "doc_head": "Single post batch discovered from media_inbox/."
         },
@@ -1062,8 +1337,8 @@
           "name": "_assert_inside_inbox",
           "signature": "def _assert_inside_inbox(candidate: Path, inbox_root: Path) -> Path",
           "lines": [
-            58,
-            67
+            60,
+            69
           ],
           "doc_head": "Resolve candidate and raise GuardError if it escapes inbox_root (incl. symlinks)."
         },
@@ -1072,8 +1347,8 @@
           "name": "extract_coser_query",
           "signature": "def extract_coser_query(dir_name: str) -> dict[str, Any]",
           "lines": [
-            70,
-            97
+            72,
+            99
           ],
           "doc_head": "Strip dates, event codes, day tokens, and separators to extract coser search query."
         },
@@ -1082,8 +1357,8 @@
           "name": "_extract_entry_terms",
           "signature": "def _extract_entry_terms(entry: Any) -> tuple[str | None, list[str]]",
           "lines": [
-            100,
-            119
+            102,
+            121
           ],
           "doc_head": ""
         },
@@ -1092,18 +1367,28 @@
           "name": "match_known_handles",
           "signature": "def match_known_handles(query: str, known_handles_path: Path | str | None) -> list[dict[str, Any]]",
           "lines": [
-            122,
-            184
+            124,
+            186
           ],
           "doc_head": "Match a coser query against config/known_handles.yaml (case-insensitive)."
         },
         {
           "kind": "function",
           "name": "_build_batch",
-          "signature": "def _build_batch(*, inbox_root: Path, batch_id: str, subdir_name: str, grandchild_name: str | None, media_files: list[Path], query_info: dict[str, Any], candidates: list[dict[str, Any]], calendar_path: Path | str | None, include_camera_exif: bool, max_carousel_items: int) -> PostBatch",
+          "signature": "def _build_batch(*, inbox_root: Path, batch_id: str, subdir_name: str, grandchild_name: str | None, media_files: list[Path], query_info: dict[str, Any], candidates: list[dict[str, Any]], calendar_path: Path | str | None, include_camera_exif: bool, max_carousel_items: int, has_batch_meta: bool=False) -> PostBatch",
           "lines": [
-            187,
-            240
+            189,
+            244
+          ],
+          "doc_head": ""
+        },
+        {
+          "kind": "function",
+          "name": "_scan_grandchild_dir",
+          "signature": "def _scan_grandchild_dir(*, subdir_name: str, gc_dir: Path, inbox_root: Path, exts: set[str], calendar_path: Path | str | None, include_camera_exif: bool, max_depth: int, max_carousel_items: int, query_info: dict[str, Any], candidates: list[dict[str, Any]], parent_has_meta: bool, batches: list[PostBatch], empty_batch_skipped: list[str], max_depth_exceeded_warnings: list[str]) -> None",
+          "lines": [
+            247,
+            303
           ],
           "doc_head": ""
         },
@@ -1112,8 +1397,8 @@
           "name": "_scan_subdir",
           "signature": "def _scan_subdir(*, subdir: Path, inbox_root: Path, exts: set[str], calendar_path: Path | str | None, known_handles_path: Path | str | None, include_camera_exif: bool, max_depth: int, max_carousel_items: int, batches: list[PostBatch], empty_batch_skipped: list[str], max_depth_exceeded_warnings: list[str]) -> None",
           "lines": [
-            243,
-            345
+            306,
+            395
           ],
           "doc_head": ""
         },
@@ -1122,8 +1407,8 @@
           "name": "discover_inbox_batches",
           "signature": "def discover_inbox_batches(inbox_dir: Path | str, target_path: str | None=None, allowed_extensions: set[str] | None=None, calendar_path: Path | str | None=None, known_handles_path: Path | str | None=None, include_camera_exif: bool=True, max_depth: int=2, max_carousel_items: int=10) -> dict[str, Any]",
           "lines": [
-            348,
-            471
+            398,
+            552
           ],
           "doc_head": "Scan media_inbox/ (up to max_depth=2) into ordered PostBatch dicts."
         }

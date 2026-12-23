@@ -1,71 +1,69 @@
-# Stage 2 Gate 2 Round 2 自動規範對齊審查報告 (`v0.6.1` — `T-614` / `REV-S2R2-FIX`)
+# Stage 2 Gate 2 自動化對齊審查報告 (`v0.6.2` / `REV-S2-R2-v062` 重審)
 
-- **審查角色**：`W4_REVIEWER_TESTER`（Clean-Room Independent Verifier）
-- **審查基準**：`docs/01_spec.md`、Payload `.scratch/payloads/REV-S2R2-FIX_review_in.json`
-- **增量差異範圍**：`1eb33f30e6ea16f30f188ef44930d3be748f452c..7cc7c9995a376abd48b692a0bcec5bef13c47099`（3 檔、`+7 / -5`：`scripts/agy-local`、`scripts/setup_mac.sh`、`src/gemini_bridge.py`）
-- **最終結論**：**`PASS`**（`Critical: 0`、`Important: 0`、`Minor: 3`）— **核准進入 `CP-2`**
-
----
-
-## 0. 四大維度審查總覽 (ASCII)
+- **Review ID**：`REV-S2-R2-v062`（前次：`REV-S2-v062`）
+- **Stage**：`STAGE_2`（Retry Round 2 — 僅稽核前次未通過項與增量修復 diff）
+- **Base Ref → HEAD**：`cd34655` → `4dc75dcfc9b1a36f2e14d9e681b446ec62b97223`（`a2d29a4` / `wt/T-624-fix`）
+- **審查者**：`W4_REVIEWER_TESTER`（100% 乾淨上下文唯讀稽核）
+- **審查結論 (`verdict`)**：**`PASS`**（前次 `IMP-01`、`IMP-02` 與 `MIN-01..07` 共 **9/9 項全數關閉**，零回歸；另記 `3` 項非阻擋 `Minor` 殘餘邊界條件）
+- **問題統計**：`Critical: 0`｜`Important: 0`｜`Minor: 3`｜`Info: 2`
 
 ```text
-+-----------------------------------------------------------------------------+
-| Gate 2 Round 2 Audit (v0.6.1 / REV-S2R2-FIX)                Verdict: PASS   |
-+-----------------------------------------------------------------------------+
-| [1] AC Alignment (AC-01 ~ AC-09)       ==> PASS (R2 閉環 + R1 批次全數通過)  |
-| [2] EC Coverage  (EC-01 ~ EC-16)       ==> PASS (16/16 對位；EC-02/15 實測)  |
-| [3] NFR & Arch   (NFR-01 ~ NFR-05)     ==> PASS (NFR-01/02 就緒；03~05 後續) |
-| [4] Plan Trace   (B1..B5 + R2-FIX)     ==> PASS (僅變更 3 個目標修復檔)      |
-+-----------------------------------------------------------------------------+
+  [Gate 2 Round 2 重審總覽]
+  ┌─────────────────────────┬──────┬──────────────────────────────────────────┐
+  │ 審查維度                │ 狀態 │ 關鍵摘要                                 │
+  ├─────────────────────────┼──────┼──────────────────────────────────────────┤
+  │ 1. AC Alignment (AC1-8) │ PASS │ IMP-01/02 修復通過；AC-04/06 實測正常    │
+  │ 2. EC Coverage (EC1-16) │ PASS │ MIN-01..07 全數關閉；無回歸              │
+  │ 3. NFR & Architecture   │ PASS │ 10 tools / max 191 字 / 0 Chrome 離線    │
+  │ 4. Plan Traceability    │ PASS │ 僅改修復範圍 7 檔；無越界異動            │
+  └─────────────────────────┴──────┴──────────────────────────────────────────┘
+                                   │
+                                   ▼
+                 verdict = "PASS" (Critical=0, Important=0, Minor=3)
+                 Round 1: IMP-01/02 + MIN-01..07 ──► 9/9 CLOSED
+                 Round 2: 新發現 3 項非阻擋 Minor（跨時區同瞬鍵/深層截斷/純掃描懸空檔）
 ```
 
----
-
-## 1. Round 1 缺失與 Round 2 閉環實測證據 (`REV-S2R2-FIX`)
-
-| 項目 | 對應規範 | 修改位置 | Round 1 問題摘要 | Round 2 獨立實測證據 | 狀態 |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **`scripts/agy-local`** | `AC-03` | L188（對照 L155-219） | 僅含 `{"status":"ok"}` 且缺少 `llama_server` 時誤判為 `OK` | 改為 `llama_l in ("ok", "healthy") and (status_l == "ok" or bridge_l == "ok")`。啟動本機 loopback server 實測 12 組案例全過：`{"status":"ok"}` 與 `{"status":"ok","llama_server":null}` 均回 `UNHEALTHY`（`rc=1`, `0.043s`）；`{"llama_server":"ok"}`、`loading`、`unreachable`、`bridge:"error"`、`degraded`、HTTP `503`、`{bad json` 均回 `rc=1`；`{"bridge":"ok","llama_server":"ok"}`（`0.166s`）、`{"status":"ok","llama_server":"ok"}`（`0.046s`）、`{"status":"ok","llama_server":"healthy"}`（`0.045s`）均回 `rc=0`。並確認 `src/gemini_bridge.py` L387-389 實際回傳 `{"bridge": "ok", "llama_server": llama_status, ...}`。 | **CLOSED** |
-| **`src/gemini_bridge.py`** | `AC-05` / `EC-15` | L114-115（對照 L97-126） | 截斷點落在 13 字開標籤 `<mcp_servers>` 內部（如 `<mcp_ser`）時，`"<mcp_servers>" in prefix` 無法偵測而殘留斷裂標籤 | 改為 `if mcp_match.start() < len(prefix): prefix = prefix[: mcp_match.start()].rstrip()`。以 `.venv/bin/python` 實測 12 個切點（`0`、`tag_start-5`、`tag_start`、`<`、`<mcp`、`<mcp_ser`、`<mcp_servers`、`<mcp_servers>`、body、閉標籤、完整前綴內、尾端），全部滿足 `<mcp_servers>` 與 `</mcp_servers>` 計數各為 `1`、完整區塊保留、前綴無任何開標籤殘片，且 `slim_footer` 含 `"[Local Gemma 4 E4B Runtime Guidance]"`、`social_inspect_media` 與 `When calling call_mcp_tool, ALWAYS set ServerName="social_browser".`。 | **CLOSED** |
-| **`scripts/setup_mac.sh`** | `EC-02` / `NFR-01` | L76-81 | 建檔未鎖定 `umask 077`（存在短暫寬鬆權限窗），且 `chmod 600` 未排除 symlink | 改以 `(umask 077 && printf '{"jobs": []}\n' > "$QUEUE_FILE")` 原子權限建檔，並加 `if [[ ! -L "$QUEUE_FILE" ]]; then chmod 600 "$QUEUE_FILE"; fi`。於隔離暫存目錄實測：新檔直接 `0600`、既有 `0644` 保留內容並收緊為 `0600`、指向外部 `0644` 之 symlink 未被覆寫亦未遭 `chmod`。 | **CLOSED** |
+> **回歸測試與工具預算實測**：
+> - `.venv/bin/python -m pytest -q` → **`202 passed, 10 subtests passed in 43.87s`**
+> - MCP 工具數：`TOOL_COUNT = 10`（嚴守 `== 10`），描述長度上限 `max = 191`（嚴守 `<= 320`）：`browser_open=61`, `browser_snapshot=83`, `browser_act=79`, `browser_upload=79`, `browser_screenshot=111`, `social_inspect_media=191`, `social_read=122`, `social_stage_post=172`, `social_publish_staged=97`, `social_schedule_manage=119`。
+> - 既有 `AC-06` 真實 `./media_inbox/` 離線驗證（Mock `is_cdp_reachable` / `connect` 拋例外）：回 `status="ok"`, `batch_count=3`，`乙醚/{1,2,3}` 皆判 `CWT74 Day1`、`missing_fields=["coser_handle"]`、無 `confirm_token`、`.runtime/drafts` 不存在。
 
 ---
 
-## 2. 批次總覽（Round 1 已通過 + Round 2 複檢）
+## 1. 審查範圍與輸入
 
-| Batch ID | 涵蓋檔案 | Verdict | Critical | Important | Minor | 備註 |
-| :--- | :--- | :--- | :---: | :---: | :---: | :--- |
-| `REV-S2-B1` | `scripts/agy-daemon`, `scripts/start_chrome.sh` | **PASS** | 0 | 0 | 0 | Round 1 通過（沿用） |
-| `REV-S2-B2` | `scripts/agy-local` | **PASS** | 0 | 0 | 0 | Round 1 `/health` 缺陷已於 `REV-S2R2-FIX` 閉環 |
-| `REV-S2-B3a` | `scripts/install_global.sh` | **PASS** | 0 | 0 | 0 | Round 1 通過（沿用） |
-| `REV-S2-B3b` | `scripts/setup_mac.sh` | **PASS** | 0 | 0 | 2 | Round 1 權限 Minor 已閉環；另記 2 項既有非阻擋 Minor |
-| `REV-S2-B4` | `config/settings.yaml`, `src/config.py`, `src/gemini_bridge.py` | **PASS** | 0 | 0 | 0 | Round 1 `<mcp_servers>` 截斷 Important 已閉環 |
-| `REV-S2-B5` | `AGENTS.md`, `SKILL.md`, `templates/ig_cosplay_event_post_prompt.md`, `README.md`, `docs/06_deployment_guide.md` | **PASS** | 0 | 0 | 1 | Round 1 通過（沿用 1 項非阻擋 Minor） |
-| `REV-S2R2-FIX` | `scripts/agy-local`, `scripts/setup_mac.sh`, `src/gemini_bridge.py` | **PASS** | 0 | 0 | 0 | 3/3 Round 2 獨立實測通過 |
+- 前次結果：`.scratch/review/stage2_gate_result.json`（`REV-S2-v062`：`IMP-01`, `IMP-02`, `MIN-01..07`）
+- 增量修復 diff Payload：
+  - `.scratch/payloads/REV-S2-R2-A_review_in.json`（`src/mcp_social_server.py`, `src/platforms/instagram.py`）
+  - `.scratch/payloads/REV-S2-R2-B_review_in.json`（`src/social/draft_builder.py`, `src/social/inbox_discovery.py`）
+- 文件 diff：`git diff cd34655..HEAD -- README.md .agents/skills/social-browser/SKILL.md templates/ig_cosplay_event_post_prompt.md`
 
 ---
 
-## 3. 四大審查維度核對 (`FR-01..05` / `AC-01..09` / `EC-01..16` / `NFR-01..05`)
+## 2. Round 1 → Round 2 結案對照表（`9/9 CLOSED`）
 
-- **`FR-01..05`（Plan Traceability）**：**PASS**。`FR-01`（`B3a/B3b`）、`FR-02`（`B1/B2`）、`FR-03`（`B4`）、`FR-04`（`B4`）、`FR-05`（`B5`）皆對應既有通過批次；Round 2 `git diff --stat` 僅涉及 3 支目標修復檔（`+7/-5`），無越界異動。
-- **`AC-01..09`（Acceptance Criteria）**：**PASS**。本輪直接複核 `AC-01`（`setup_mac.sh` `0600` 保護）、`AC-03`（`agy-local` loopback 探測 `<= 0.5s` 與畸形／缺欄 `unhealthy` `rc=1`）、`AC-05`（`<mcp_servers>` 3 位置截斷無斷裂標籤與 `slim_footer`）；`AC-02/04/06/07/08/09` 沿用 Round 1 `B1/B3a/B4/B5` PASS 結論（`AC-09` 含 `B5` 非阻擋 Minor）。
-- **`EC-01..16`（Edge Cases）**：**PASS**。本輪直接複核 `EC-02`（`schedule_queue.json` `umask 077` 原子 `0600` 與 symlink 防護）與 `EC-15`（開標籤內截斷無斷裂殘片）；`EC-01/03..14/16` 由 Round 1 已通過批次覆蓋，將於 Stage 3 測試計畫補齊自動化斷言驗證。
-- **`NFR-01..05`（Non-Functional & Architecture）**：**PASS**（Stage 2 範圍）。
-  - `NFR-01`：本輪確認 `setup_mac.sh` 佇列建檔維持專案內 `0600` 且不改動 symlink 目標權限。
-  - `NFR-02`：`scripts/agy-local` `curl --max-time 0.4`，loopback 實測耗時 `0.014s ~ 0.166s`（`<= 0.5s`），零非預期 Chrome 啟動。
-  - `NFR-03 ~ NFR-05`：覆蓋率、資安掃描與實機連續 3 次 `8080/8090` + MCP stdio 交握依流程留待 Stage 3 / 4 / 5 驗證。
-
----
-
-## 4. 非阻擋 Minor 觀察記錄
-
-1. **`[Minor]` `scripts/setup_mac.sh` L77（既有）**：建立之預設內容為 `{"jobs": []}\n`，與 `docs/01_spec.md` L11 載明之 `{"version":1,"jobs":[]}\n` 略異。
-2. **`[Minor]` `scripts/setup_mac.sh` L76（既有）**：`[[ ! -f "$QUEUE_FILE" ]]` 對 dangling symlink 亦為真，後續重導向可能跟隨 symlink；建議後續改以 `[[ ! -e "$QUEUE_FILE" && ! -L "$QUEUE_FILE" ]]` 防護。
-3. **`[Minor]` `README.md` / `docs/06_deployment_guide.md`（Round 1 `REV-S2-B5` 沿用）**：非阻擋 Minor 觀察（沿用父流程 Round 1 記錄）。
+| 編號 | 原嚴重度 | 修復檔案 / 位置 | Round 2 狀態 | 實測證據與結論 |
+| :--- | :--- | :--- | :--- | :--- |
+| **`IMP-01`** | Important | `src/mcp_social_server.py:110-117, 379, 412-424` | **CLOSED** | 改以 `(str(subdir_name or ""), str(eff_start))` 分組並存各批 `eff_interval`，依 `batch_id` 字典序累進計算（`curr_dt + timedelta(hours=grp_intervals[ordered_ids[idx - 1]])`）。實測 `parent=24, child1=12, child2=24, child3=24` → `coser/1=2026-12-25T18:00:00+08:00`, `coser/2=2026-12-26T06:00:00+08:00`, `coser/3=2026-12-27T06:00:00+08:00`；`child1` 覆寫不同 `schedule_start`（`2026-12-27`）正確拆組不干擾 `coser/2`（`2026-12-25`）；無效顯式 `schedule_start="not-a-date"` 仍由 `compute_staggered_schedule()` 攔截回 `status="error"`。（跨時區同瞬間字串差異另記 `MIN-R2-01`。） |
+| **`IMP-02`** | Important | `src/social/inbox_discovery.py:247-303, 480-523`、`src/mcp_social_server.py:384-392` | **CLOSED** | 抽離 `_scan_grandchild_dir()`；當 `discover_inbox_batches()` 收到 `len(rel.parts) >= 2` 之目錄時，改用 `rel.parts[0]` / `rel.parts[1]` 推導 `subdir_name`、`grandchild_name`、`parent_has_meta`、`coser_search_query` 與 `candidates`，`social_inspect_media()` 亦由 `media_paths[0]` 反查雙層目錄。實測同時存在毒化頂層 `media_inbox/1/batch_meta.yaml`（`poisoned_handle` / `#poison`）時，`social_inspect_media(path="coser/1", include_draft_preview=True)` 正確回傳 `batch_id='coser/1', subdir_name='coser', grandchild_name='1', coser_search_query='coser', coser_handle='parent_coser', hashtags=['#cosplay', '#cwt74', '#コスプレ', '#child1'], schedule_at='2026-12-25T18:00:00+08:00'`；空查詢目錄 `20261225_FF47/1` 正常回 `status='ok', coser_search_query='', search_status='empty_query', known_handle_candidates=[]`。（3 層深與純掃描懸空 symlink 另記 `MIN-R2-02`、`MIN-R2-03`。） |
+| **`MIN-01`** | Minor | `src/social/draft_builder.py:461-471` | **CLOSED** | `_values_conflict("month_abbr", ...)` 改用 `parse_english_month_abbr()`（例外退回字串比對）。實測：`Jun/June=False`、`Jul/July=False`、`Sep/Sept.=False`、`Dec/Dec.=False`、`Aug/Jul=True`、`Foo./foo=False`、`Foo/Bar=True`。 |
+| **`MIN-02`** | Minor | `src/social/draft_builder.py:104-112` | **CLOSED** | `_resolve_inbox_dir()` 改比對 `base.relative_to(inbox_root).parts` 前綴。實測 `load_batch_meta("foo/coser", "coser/sub", inbox) → 'RIGHT_REL'`、`load_batch_meta("foo/coser", "foo/coser/sub", inbox) → 'RIGHT_FULL'`，不再誤讀 `inbox/coser/sub`（`WRONG_PATH`）。 |
+| **`MIN-03`** | Minor | `src/mcp_social_server.py:120-132, 616-696, 734-735` | **CLOSED** | `dry_run=True` 拒收未知 `template_vars` 鍵、非 dict `template_vars`、非法 `hashtag_placement`/`mention_mode`、`caption > 2200` 字與非法 `photo_tag_handles`（實測皆回 `status="error"`）；`photo_tag_handles=["alice","bob"]` 取 `'alice'` 並於 `warnings` 說明忽略 `['bob']`；`photo_tag_handles=[]` 正確清空為 `None` 無誤警；`["Alice","@alice"]` 正確去重無誤警；`caption`/`mentions`/`alt_text`/`location` 寫入 `live-only parameter(s) not applied` 警示且零 `confirm_token`。 |
+| **`MIN-04`** | Minor | `src/social/draft_builder.py:286-287` | **CLOSED** | 補檢查 `meta_path.is_symlink() and not resolved_meta.exists()`。實測指向 `inbox_root` 內部（`dang_in`）與外部（`dang_out`）之懸空 symlink 皆拋 `GuardError`。 |
+| **`MIN-05`** | Minor | `src/social/draft_builder.py:842-849, 872` | **CLOSED** | 新增遞迴 `_strip_confirm_tokens()`（涵蓋 `dict` / `list` / `tuple`）。實測巢狀 `confirm_token` 經 `save_draft_bundle()` 寫入後 `token_in_saved_json=False`、`mode_json='0o600'`。 |
+| **`MIN-06`** | Minor | `src/platforms/instagram.py:29-34, 94-99` | **CLOSED** | `JA_CREATE_SELECTORS` 與 `JA_SEARCH_NAV_SELECTORS` 皆將 `a[aria-label=...]`、`[role="link"][aria-label=...]`、`[role="link"]:has(svg[aria-label=...])` 排在裸 `svg[aria-label=...]` 之前。 |
+| **`MIN-07`** | Minor | `README.md:301`、`.agents/skills/social-browser/SKILL.md:23`、`templates/ig_cosplay_event_post_prompt.md:49, 78` | **CLOSED** | `git diff` 與 `grep -n "known_handles"` 確認 3 檔舊敘述皆已統一為 `config/known_handles.local.yaml`（複製自 `config/known_handles.yaml.example`）。 |
 
 ---
 
-## 5. 授權結論
+## 3. Round 2 新增發現（非阻擋：`Critical: 0` / `Important: 0` / `Minor: 3`）
 
-`REV-S2R2-FIX` 確認 Round 1 全部 Critical / Important / `setup_mac.sh` 權限 Minor 均已 **100% 閉環**，`stage2_gate_result.json` 已寫入 `verdict: "PASS"`（`critical_count: 0`, `important_count: 0`, `minor_count: 3`），**核准簽署 `CP-2`**。
+1. **`MIN-R2-01` — `src/mcp_social_server.py:412`**：`stagger_groups` 以原始字串 `str(eff_start)` 作為分組鍵，未正規化至解析後的 UTC 時間點。實測父層 `2026-12-25T18:00:00+08:00` 與子層覆寫 `2026-12-25T10:00:00Z`（同一瞬間、不同偏移格式）會拆為兩個群組並產出等值時間戳。建議以 `_parse_stagger_start(str(eff_start), tz).astimezone(timezone.utc).isoformat()` 作為群組鍵（輸出仍保留原群組時區格式）。
+2. **`MIN-R2-02` — `src/social/inbox_discovery.py:481-509`**：`discover_inbox_batches()` 以 `if len(rel.parts) >= 2:` 截斷 3 層以上目標路徑（實測 `social_inspect_media(path="a/b/c", include_draft_preview=True)` 未掃描 `a/b/c` 也未讀取 `media_inbox/c/`，深度與毒化邊界皆安全，但仍掃描了父層 `a/b` 並回傳兄弟檔 `a/b/shallow.png` 與 `max_depth_exceeded_warnings: ['a/b/c']`）。建議改為 `if len(rel.parts) == 2:`，並在 `len(rel.parts) > max_depth` 時僅記錄 `max_depth_exceeded_warnings` 回空批次（或拋 `GuardError`）。
+3. **`MIN-R2-03` — `src/social/inbox_discovery.py:486-489`**：當 `<subdir>/batch_meta.yaml` 為指向 `media_inbox` 內部之懸空 symlink 時，純掃描（`include_draft_preview=False`）以 `parent_meta.is_file()` 回傳 `status="ok", has_batch_meta=False`，與 `include_draft_preview=True` 呼叫 `load_batch_meta()` 拋 `GuardError` 略不一致（非阻擋，預覽與 `dry_run` 階段皆會正確攔截）。
+
+### Info / Observations（不計入失敗）
+
+- **`INFO-R2-01`**：`social_stage_post(dry_run=True)` 以 `if mentions is not None:` 判定未套用參數，傳入空清單 `mentions=[]` 仍會附加 `"live-only parameter(s) not applied: mentions."` 警示（可改判 `if mentions:`）；合法 `hashtag_placement`/`mention_mode` 僅驗枚舉未另警示草稿範本不變動排版。
+- **`INFO-R2-02`**：`README.md:299` 文案摘要仍寫 ``svg[aria-label="投稿"]``，實作已依 `MIN-06` 將可點擊容器選擇器置頂（不影響執行期行為）。
