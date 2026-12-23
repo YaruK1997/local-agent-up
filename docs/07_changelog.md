@@ -1,5 +1,32 @@
 # 變更紀錄 (`docs/07_changelog.md`)
 
+## `[v0.6.2]` — 2026-12-23
+
+### 新增功能與修復 (Features & Fixes)
+- **IG 日文新版側欄相容修復 (`T-621`, `src/platforms/instagram.py`)**：
+  - 保留既有 EN / ZH-TW / JA `CREATE_LABELS`、`POST_SUBMENU_LABELS` 與 `SEARCH_NAV_LABELS` 不變。
+  - 新增精確 `JA_CREATE_SELECTORS` 與 `JA_SEARCH_NAV_SELECTORS`（可點擊容器 `a[aria-label=...]`、`[role="link"][aria-label=...]`、`[role="link"]:has(svg[aria-label=...])` 優先於裸 `svg[aria-label=...]`；**嚴禁寬鬆 `button:has-text("投稿")` 誤撞「再投稿」/「投稿をシェア」**）。
+  - `stage_post()` 新增 `_submenu_post_selectors()` 支援直開 `div[role="dialog"]` 與 scoped 子選單雙分支（避免重複點擊側欄）。
+  - **Stage 5 實機發現並修復**：新增 `_dismiss_benign_notification_dialog()` 僅關閉無害通知詢問（`Turn on Notifications` / `開啟通知` / `お知らせをオンにする` ➔ `Not Now` / `稍後再說` / `後で`，絕不碰觸 login/2FA/CAPTCHA）；`GLOBAL_SEARCH_INPUT_SELECTORS` 補齊 `input[aria-label*="検索語句"]`，並以 `click(timeout=1500)` → `TypeError` fallback → `focus()` → `click(force=True)` 安全穿越 IG 搜尋欄 placeholder `div[role="button"]` 覆蓋層。
+- **獨立離線貼文草稿引擎與雙層 `batch_meta.yaml` (`T-622`, `src/social/draft_builder.py`, `src/social/inbox_discovery.py`)**：
+  - 實作 `load_batch_meta()` 雙層繼承（`<grandchild>` 逐欄覆蓋 `<subdir>`、`extra_hashtags` 整欄取代、`<= 65536B`、`yaml.safe_load`、精確 16 白名單欄、拒絕 `bool`/`NaN`/`inf`/單獨 `schedule_start` 或 `schedule_interval_hours`/逃逸與內部懸空 symlink、`batch_meta.yaml` 不計入 `1..10` 輪播上限）。
+  - 實作 `build_batch_draft()` 三層優先序（顯式＞`batch_meta.yaml`＞EXIF / `events_calendar.yaml` / `known_handles` / 預設）：`known_handles` 命中僅列 `suggested_coser_handle`（`needs_confirm=true, ready_to_stage=false`）；缺欄回 `status="needs_input"` 含 `<TODO_*>` 不拋 `GuardError`；日期/場次衝突寫 `warnings` + `ready_to_stage=false`（正規化 `Jun`/`June`、`Jul`/`July`、`Sep`/`Sept.`、`Dec`/`Dec.`）；`>30` hashtags 或 `>2200` 字轉 `status="invalid"`；損毀圖片降級 warning；併用 `schedule_start` + `schedule_interval_hours > 0` 依字典序累進錯開（`IMP-01` 修復子層覆寫間隔不撞時）。
+  - 實作 `save_draft_bundle()` 以 `0600`（`0700` 目錄）原子寫入 `.runtime/drafts/<slug>.{json,md}`，遞迴剝除任何層級之 `confirm_token`，防 `..`/顯式 `/` 與 symlink 逃逸。
+  - 修復 `discover_inbox_batches()` 單獨指定孫目錄時保留真實 `subdir_name`/`grandchild_name` 與雙層 `batch_meta.yaml`（`IMP-02`）。
+- **零新增工具 MCP 整合、範例檔與系統提示同步 (`T-622`, `T-623`)**：
+  - 嚴守 **`10` MCP 工具**與單描述 **`<= 320` 字**（實測最大 **`191` 字**）：`social_inspect_media` 新增選填 `include_draft_preview=False`、`template_id=None`、`auto_search_ig=False`（預設 `0` Chrome / `0` 寫檔）、`schedule_start=None`、`schedule_interval_hours=None`；`social_stage_post` 改 `schedule_mode`/`aspect_ratio`/`hashtag_placement`/`mention_mode` 為選填 `None`（不蓋掉 Layer 2 `batch_meta.yaml` 與草稿預設 `ig_native`）並新增 `dry_run=False`（`true` 免開 Chrome、免上傳、零 `confirm_token`、`0600` 落盤回 `status="draft_saved"`）。
+  - 新增 `config/known_handles.yaml.example`（維持 `VerificationConfig.known_handles_path` 預設 `None`）；同步 `src/agent_core.py` `LOCAL_SYSTEM_INSTRUCTIONS`、`README.md`、`.agents/skills/social-browser/SKILL.md` 與 `templates/ig_cosplay_event_post_prompt.md`。
+
+### 驗證與品質指標 (Verification)
+- **Stage 1 R1–R3 冷讀審查 (`CP-1`)**：乾淨 `W4` 審查 `REV-S1-v062` `PASS`（`0 Blocking`, `FR-01..05`, `AC-01..08`, `EC-01..16`, `NFR-01..04` = `33/33`）。
+- **Stage 2 Gate 2 自動對齊審查 (`T-624`, `CP-2`)**：Round 1 攔截並修復 `IMP-01`（子層覆寫間隔排程撞時）、`IMP-02`（單獨檢視孫目錄遺失雙層 `batch_meta.yaml`）與 `MIN-01..07`；Round 2 `REV-S2-R2-v062` `PASS`（`0 Critical / 0 Important / 9/9 Closed`）。
+- **Stage 3A / 3B R1–R3 (`T-625`, `CP-3`, Exit 0)**：新增全隔離 `tests/test_v062_draft_and_ja_nav.py`（`22 passed`、`draft_builder.py` 覆蓋率 `99.35%`、`EC 16/16`）；含 Stage 5 實機修復後重跑 `run_stage3b.py --round all` Exit `0`（`R1/R2/R3: PASS`, `0 Open Defects`）。
+- **Stage 4 資安掃描 (`CP-4`, Exit 0)**：`0` Secrets、`0` Critical/High/Medium 弱點、`0` 豁免。
+- **Stage 5 實測 (`CP-5`)**：
+  - 專案 `.venv` MCP stdio 連續 **3 次**交握通過（`count=10`, `max_desc=191 <= 320`）。
+  - 離線 `social_inspect_media(include_draft_preview=True, auto_search_ig=False)` 實測 `./media_inbox/乙醚/{1,2,3}`：3 批皆辨識 `CWT74 Day1`、`gps_stripped_all=true`、`draft_status="needs_input"`、`missing_fields=["coser_handle"]`、`@<TODO_COSER_HANDLE>`、`schedule_mode="ig_native"`、`schedule_at=null`、無 `confirm_token`（`0` Chrome / `0` 寫檔）。
+  - 實機 `./scripts/agy-daemon up social`：`social_read(target="session")` 回傳 **`"authenticated"`**（不再是 `unknown_state`），`social_read(target="inbox_search:乙醚")` 正常回傳 **`"no_results"`**（零逾時、零 `unknown_state`）；完成後已執行 `./scripts/agy-daemon down` 還原全部服務為 `STOPPED`。
+
 ## `[v0.6.1]` — 2026-12-21
 
 ### 修復與架構收斂 (Fixes & Architecture)

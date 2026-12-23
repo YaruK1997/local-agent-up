@@ -1,7 +1,7 @@
 {
   "stage_id": "STAGE_5",
-  "compiled_at": "2026-12-21T02:19:11+00:00",
-  "dev_head_tree": "git-tree:2213247a8b81a010ad029bb3cd1339cbc5a4401e",
+  "compiled_at": "2026-12-23T06:30:16+00:00",
+  "dev_head_tree": "git-tree:d8d7e42ccad3224dedd3d6fa3fd3e0ccf7e719a9",
   "completed_tasks": [
     {
       "task_id": "T-201",
@@ -88,6 +88,33 @@
         "templates/ig_cosplay_event_post_prompt.md",
         "README.md",
         "docs/06_deployment_guide.md"
+      ]
+    },
+    {
+      "task_id": "T-621",
+      "summary": "JA_CREATE_SELECTORS/JA_SEARCH_NAV_SELECTORS + dual-branch modal in instagram.py (7 passed).",
+      "modified_files": [
+        "src/platforms/instagram.py"
+      ]
+    },
+    {
+      "task_id": "T-622",
+      "summary": "Added draft_builder.py (batch_meta 16-key/64KiB/3-tier/0600), inbox_discovery exclude, known_handles.yaml.example, agent_core sync (37 passed).",
+      "modified_files": [
+        "src/social/draft_builder.py",
+        "src/social/inbox_discovery.py",
+        "config/known_handles.yaml.example",
+        "src/agent_core.py"
+      ]
+    },
+    {
+      "task_id": "T-623",
+      "summary": "10-tool MCP draft preview/dry_run (max 191 chars) + README/SKILL/prompt sync; Gate 2 Round 2 PASS (202 passed).",
+      "modified_files": [
+        "src/mcp_social_server.py",
+        "README.md",
+        ".agents/skills/social-browser/SKILL.md",
+        "templates/ig_cosplay_event_post_prompt.md"
       ]
     }
   ]

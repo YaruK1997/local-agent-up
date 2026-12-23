@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "updated_at": "2026-12-23T06:15:11+00:00",
+  "updated_at": "2026-12-23T06:30:15+00:00",
   "files": {
     "src/__init__.py": {
       "sha256": "sha256:e00ff234c235bc51437125151617a551cd0e57cbf2ff842591d542795494b68e",
@@ -632,15 +632,25 @@
       ]
     },
     "src/platforms/instagram.py": {
-      "sha256": "sha256:f02ddb63b61e9425de67f8ab983c6ffa86f2e534faf9914d475a8d828d2836d3",
+      "sha256": "sha256:8ede33d06a38a9db813ad8736f0c87160fa217e0acf99a8ff809d835148f8dd1",
       "symbols": [
+        {
+          "kind": "function",
+          "name": "_dismiss_benign_notification_dialog",
+          "signature": "def _dismiss_benign_notification_dialog(page: Page) -> bool",
+          "lines": [
+            186,
+            207
+          ],
+          "doc_head": "Dismiss only IG's benign browser notification prompt (EN/ZH-TW/JA); never touches auth/2FA."
+        },
         {
           "kind": "function",
           "name": "_find_first_visible",
           "signature": "def _find_first_visible(root: Page | Locator, selectors: list[str], timeout_ms: int=4000) -> Locator | None",
           "lines": [
-            185,
-            201
+            210,
+            226
           ],
           "doc_head": "Returns the first visible locator matching any selector in order."
         },
@@ -649,8 +659,8 @@
           "name": "_button_selectors",
           "signature": "def _button_selectors(labels: list[str]) -> list[str]",
           "lines": [
-            204,
-            212
+            229,
+            237
           ],
           "doc_head": ""
         },
@@ -659,8 +669,8 @@
           "name": "_exact_button_selectors",
           "signature": "def _exact_button_selectors(labels: list[str]) -> list[str]",
           "lines": [
-            215,
-            222
+            240,
+            247
           ],
           "doc_head": ""
         },
@@ -669,8 +679,8 @@
           "name": "_submenu_post_selectors",
           "signature": "def _submenu_post_selectors(labels: list[str]) -> list[str]",
           "lines": [
-            225,
-            249
+            250,
+            274
           ],
           "doc_head": "Return scoped exact submenu selectors excluding sidebar nav icons and loose feed matches."
         },
@@ -679,8 +689,8 @@
           "name": "_option_matches_handle",
           "signature": "def _option_matches_handle(raw_text: str, target_handle: str) -> bool",
           "lines": [
-            252,
-            262
+            277,
+            287
           ],
           "doc_head": "Return True iff option text contains an exact case-insensitive match for @handle."
         },
@@ -689,8 +699,8 @@
           "name": "_normalize_photo_tag_handles",
           "signature": "def _normalize_photo_tag_handles(photo_tag_handles: list[str] | None, max_tags: int=20) -> list[str]",
           "lines": [
-            265,
-            284
+            290,
+            309
           ],
           "doc_head": "Validate, strip leading '@', case-insensitively dedupe preserving order, and enforce max_tags."
         },
@@ -699,8 +709,8 @@
           "name": "_score_search_candidate",
           "signature": "def _score_search_candidate(query: str, handle: str, display_name: str, subtitle: str, rank: int) -> float",
           "lines": [
-            287,
-            309
+            312,
+            334
           ],
           "doc_head": "Compute a deterministic relevance score in [0.1, 1.0] for an IG search candidate."
         },
@@ -724,8 +734,8 @@
             "publish_staged"
           ],
           "lines": [
-            312,
-            1660
+            337,
+            1697
           ],
           "doc_head": "Drives Instagram Web reliably using CDP + bilingual selectors + human-in-the-loop publishing."
         }

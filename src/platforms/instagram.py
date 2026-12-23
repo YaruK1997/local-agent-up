@@ -106,6 +106,7 @@ GLOBAL_SEARCH_INPUT_SELECTORS = [
     'input[aria-label*="Search input" i]',
     'input[aria-label*="搜尋輸入"]',
     'input[aria-label*="検索入力"]',
+    'input[aria-label*="検索語句"]',
     *[f'input[placeholder*="{p}" i]' for p in SEARCH_NAV_LABELS],
     *[f'input[aria-label*="{p}" i]' for p in SEARCH_NAV_LABELS],
     'input[type="search"]',
@@ -180,6 +181,30 @@ _PROFILE_NOT_FOUND_MARKERS = (
     "此頁面無法使用",
 )
 _AT_TOKEN_RE = re.compile(r"@([A-Za-z0-9._]+)")
+
+
+async def _dismiss_benign_notification_dialog(page: Page) -> bool:
+    """Dismiss only IG's benign browser notification prompt (EN/ZH-TW/JA); never touches auth/2FA."""
+    try:
+        dialog = page.locator('div[role="dialog"]').first
+        if await dialog.count() == 0 or not await dialog.is_visible():
+            return False
+        text = (await dialog.inner_text() or "").strip()
+    except Exception:
+        return False
+    markers = ("Turn on Notifications", "開啟通知", "お知らせをオンにする")
+    if not any(m in text for m in markers):
+        return False
+    for label in ("Not Now", "稍後再說", "後で"):
+        try:
+            btn = dialog.locator(f'button:text-is("{label}")').first
+            if await btn.count() > 0 and await btn.is_visible():
+                await btn.click(timeout=3000)
+                await human_jitter(0.2, 0.4)
+                return True
+        except Exception:
+            continue
+    return False
 
 
 async def _find_first_visible(root: Page | Locator, selectors: list[str], timeout_ms: int = 4000) -> Locator | None:
@@ -1105,7 +1130,11 @@ class InstagramWebAdapter(SocialPlatformAdapter):
                     "candidates": [],
                     "count": 0,
                 }
-            await search_nav.click()
+            await _dismiss_benign_notification_dialog(page)
+            try:
+                await search_nav.click(timeout=5000)
+            except TypeError:
+                await search_nav.click()
             await human_jitter(0.3, 0.6)
             search_input = await _find_first_visible(
                 page, GLOBAL_SEARCH_INPUT_SELECTORS, timeout_ms=min(timeout_ms, 2500)
@@ -1119,7 +1148,15 @@ class InstagramWebAdapter(SocialPlatformAdapter):
                     "count": 0,
                 }
 
-        await search_input.click()
+        try:
+            await search_input.click(timeout=1500)
+        except TypeError:
+            await search_input.click()
+        except Exception:
+            try:
+                await search_input.focus()
+            except Exception:
+                await search_input.click(force=True)
         try:
             await search_input.fill(cleaned_query)
         except Exception:
