@@ -25,6 +25,13 @@ IG_HOME_URL = "https://www.instagram.com/"
 
 # Multilingual (English + Traditional Chinese + Japanese) ARIA & button labels for Instagram Web.
 CREATE_LABELS = ["New post", "Create", "新貼文", "建立", "作成", "新規投稿", "新しい投稿"]
+# Exact Japanese sidebar selectors to avoid loose has-text("投稿") matching "再投稿" / "投稿をシェア".
+JA_CREATE_SELECTORS = [
+    'svg[aria-label="投稿"]',
+    'a[aria-label="投稿"]',
+    '[role="link"][aria-label="投稿"]',
+    '[role="link"]:has(svg[aria-label="投稿"])',
+]
 POST_SUBMENU_LABELS = ["Post", "貼文", "投稿"]
 NEXT_LABELS = ["Next", "下一步", "次へ"]
 SHARE_LABELS = ["Share", "分享", "シェア"]
@@ -84,6 +91,12 @@ TAG_SEARCH_PLACEHOLDERS = [
 ]
 CAROUSEL_NEXT_LABELS = ["Next", "下一張", "次へ"]
 SEARCH_NAV_LABELS = ["Search", "搜尋", "検索"]
+JA_SEARCH_NAV_SELECTORS = [
+    'svg[aria-label="検索"]',
+    'a[aria-label="検索"]',
+    '[role="link"][aria-label="検索"]',
+    '[role="link"]:has(svg[aria-label="検索"])',
+]
 TAG_SEARCH_INPUT_SELECTORS = [
     *[f'input[placeholder*="{p}" i]' for p in TAG_SEARCH_PLACEHOLDERS],
     *[f'input[aria-label*="{p}" i]' for p in TAG_SEARCH_PLACEHOLDERS],
@@ -209,6 +222,33 @@ def _exact_button_selectors(labels: list[str]) -> list[str]:
     return sels
 
 
+def _submenu_post_selectors(labels: list[str]) -> list[str]:
+    """Return scoped exact submenu selectors excluding sidebar nav icons and loose feed matches."""
+    sels: list[str] = []
+    for label in labels:
+        sels.extend(
+            [
+                f'[role="menu"] [role="menuitem"]:text-is("{label}")',
+                f'[role="menu"] [role="menuitem"][aria-label="{label}"]',
+                f'[role="menu"] [role="menuitem"]:has(span:text-is("{label}"))',
+                f'[role="menu"] a[aria-label="{label}"]',
+                f'[role="menu"] [role="link"]:text-is("{label}")',
+                f'[role="menu"] button:text-is("{label}")',
+                f'[role="menu"] span:text-is("{label}")',
+                f'[role="menuitem"]:text-is("{label}")',
+                f'[role="menuitem"][aria-label="{label}"]',
+                f'[role="menuitem"]:has(span:text-is("{label}"))',
+                f'[role="dialog"] [role="menuitem"]:text-is("{label}")',
+                f'[role="dialog"] button:text-is("{label}")',
+                f'[role="dialog"] [role="button"]:text-is("{label}")',
+                f'[role="dialog"] a:text-is("{label}")',
+                f'button:not(nav button):text-is("{label}")',
+                f'[role="button"]:not(nav [role="button"]):text-is("{label}")',
+            ]
+        )
+    return sels
+
+
 def _option_matches_handle(raw_text: str, target_handle: str) -> bool:
     """Return True iff option text contains an exact case-insensitive match for @handle."""
     target = target_handle.lstrip("@").strip().lower()
@@ -322,7 +362,9 @@ class InstagramWebAdapter(SocialPlatformAdapter):
             }
 
         # Check authenticated navigation cues
-        create_btn = await _find_first_visible(page, _button_selectors(CREATE_LABELS), timeout_ms=3000)
+        create_btn = await _find_first_visible(
+            page, _button_selectors(CREATE_LABELS) + JA_CREATE_SELECTORS, timeout_ms=3000
+        )
         if create_btn is not None:
             return {
                 "platform": self.platform_name,
@@ -1051,7 +1093,9 @@ class InstagramWebAdapter(SocialPlatformAdapter):
         )
         if search_input is None:
             search_nav = await _find_first_visible(
-                page, _button_selectors(SEARCH_NAV_LABELS), timeout_ms=min(timeout_ms, 2500)
+                page,
+                JA_SEARCH_NAV_SELECTORS + _button_selectors(SEARCH_NAV_LABELS),
+                timeout_ms=min(timeout_ms, 2500),
             )
             if search_nav is None:
                 return {
@@ -1289,8 +1333,10 @@ class InstagramWebAdapter(SocialPlatformAdapter):
             await page.goto(IG_HOME_URL, wait_until="domcontentloaded", timeout=30_000)
             await human_jitter(1.0, 1.5)
 
-        # 3. Click Create / 建立
-        create_btn = await _find_first_visible(page, _button_selectors(CREATE_LABELS), timeout_ms=6000)
+        # 3. Click Create / 建立 / JA exact sidebar 投稿 icon
+        create_btn = await _find_first_visible(
+            page, _button_selectors(CREATE_LABELS) + JA_CREATE_SELECTORS, timeout_ms=6000
+        )
         if create_btn is None:
             shot = await self.controller.screenshot("ig_no_create_btn")
             raise GuardError(
@@ -1299,10 +1345,22 @@ class InstagramWebAdapter(SocialPlatformAdapter):
         await create_btn.click()
         await human_jitter(0.8, 1.4)
 
-        # 3b. Handle optional submenu ("Post / 貼文" vs "Live video")
+        # 3b. Dual-branch handling: direct dialog vs scoped submenu ("Post / 貼文 / 投稿")
         dialog = page.locator('div[role="dialog"]').first
-        if await dialog.count() == 0:
-            post_item = await _find_first_visible(page, _button_selectors(POST_SUBMENU_LABELS), timeout_ms=3000)
+        dialog_open = False
+        try:
+            if await dialog.count() > 0 and await dialog.is_visible():
+                dialog_open = True
+            else:
+                await dialog.wait_for(state="visible", timeout=800)
+                dialog_open = True
+        except Exception:
+            dialog_open = False
+
+        if not dialog_open:
+            post_item = await _find_first_visible(
+                page, _submenu_post_selectors(POST_SUBMENU_LABELS), timeout_ms=3000
+            )
             if post_item is not None:
                 await post_item.click()
                 await human_jitter(0.8, 1.4)
