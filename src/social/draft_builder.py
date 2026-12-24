@@ -84,6 +84,14 @@ _TODO_PLACEHOLDERS = {
     "event_code": "<TODO_EVENT_CODE>",
     "day_num": "<TODO_DAY_NUM>",
 }
+_REQUIRED_FIELD_EXAMPLES = {
+    "coser_handle": "alice_cos (no leading @)",
+    "year": "2026",
+    "month_abbr": "Dec.",
+    "day": "12",
+    "event_code": "CWT74",
+    "day_num": "1",
+}
 
 
 def _assert_path_inside(candidate: Path, root: Path, label: str) -> Path:
@@ -607,11 +615,13 @@ def build_batch_draft(
     }
 
     has_conflict = False
+    conflict_items: list[tuple[str, Any, Any]] = []
     for key in _CONFLICT_CHECK_FIELDS:
         src = field_sources[key]
         if src in ("explicit", "batch_meta") and key in auto_fields and resolved_fields[key] is not None:
             if _values_conflict(key, resolved_fields[key], auto_fields[key]):
                 has_conflict = True
+                conflict_items.append((key, resolved_fields[key], auto_fields[key]))
                 warnings.append(
                     f"Conflict on {key}: {src}={resolved_fields[key]!r} differs from "
                     f"auto-detected {auto_sources[key]}={auto_fields[key]!r}; keeping {src} value."
@@ -687,6 +697,26 @@ def build_batch_draft(
     )
 
     missing_fields = [key for key in _REQUIRED_FIELDS if resolved_fields[key] is None]
+    required_prompts: list[dict[str, Any]] = [
+        {
+            "field": key,
+            "reason": "missing_required",
+            "current_value": None,
+            "suggested_value": suggested_coser_handle if key == "coser_handle" else None,
+            "example": _REQUIRED_FIELD_EXAMPLES.get(key, ""),
+        }
+        for key in missing_fields
+    ]
+    for key, cur_val, auto_val in conflict_items:
+        required_prompts.append(
+            {
+                "field": key,
+                "reason": "conflict_with_auto",
+                "current_value": cur_val,
+                "suggested_value": auto_val,
+                "example": _REQUIRED_FIELD_EXAMPLES.get(key, ""),
+            }
+        )
 
     draft_caption = ""
     hashtags: list[str] = []
@@ -782,6 +812,7 @@ def build_batch_draft(
         "suggested_coser_handle": suggested_coser_handle,
         "known_handle_candidates": known_candidates,
         "missing_fields": missing_fields,
+        "required_prompts": required_prompts,
         "warnings": warnings,
         "validation_errors": validation_errors,
         "field_sources": field_sources,

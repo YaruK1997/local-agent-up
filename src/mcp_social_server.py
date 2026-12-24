@@ -717,8 +717,9 @@ async def social_stage_post(
     batch_id: str | None = None,
     dry_run: bool = False,
     force_redraft: bool = False,
+    require_complete: bool = False,
 ) -> str:
-    """Stage a post (or template_id) from media_inbox/ with coser_handle, tags, @mentions, collab, photo_tag_handles, verify, schedule_at, force_redraft, or dry_run=True (offline 0600 draft, no token)."""
+    """Stage a post (or template_id) from media_inbox/ with coser_handle, tags, @mentions, collab, photo_tag_handles, verify, schedule_at, force_redraft, or dry_run=True (offline 0600 draft; require_complete=True blocks missing fields)."""
     if dry_run:
         try:
             if not media_paths:
@@ -946,6 +947,24 @@ async def social_stage_post(
                     }
                 )
 
+            if require_complete and draft["missing_fields"]:
+                return _json_reply(
+                    {
+                        "status": "needs_input",
+                        "dry_run": True,
+                        "draft_saved": False,
+                        "batch_id": draft["batch_id"],
+                        "draft_status": draft["status"],
+                        "ready_to_stage": False,
+                        "needs_confirm": draft["needs_confirm"],
+                        "missing_fields": draft["missing_fields"],
+                        "required_prompts": draft["required_prompts"],
+                        "warnings": draft["warnings"],
+                        "suggested_coser_handle": draft["suggested_coser_handle"],
+                        "draft": draft,
+                    }
+                )
+
             saved = save_draft_bundle(draft, drafts_dir)
             return _json_reply(
                 {
@@ -957,6 +976,7 @@ async def social_stage_post(
                     "ready_to_stage": draft["ready_to_stage"],
                     "needs_confirm": draft["needs_confirm"],
                     "missing_fields": draft["missing_fields"],
+                    "required_prompts": draft["required_prompts"],
                     "warnings": draft["warnings"],
                     "suggested_coser_handle": draft["suggested_coser_handle"],
                     "draft_files": saved,

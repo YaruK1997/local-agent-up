@@ -11,9 +11,10 @@
 | **`v0.10.0`** | **選配官方 `chrome-devtools-mcp` 開發／除錯伴生掛載（共掛 `127.0.0.1:9222`）** | `ROADMAP` | 僅於開發／IG 改版排錯／Web UI（`:8095`）前端除錯按需啟用（`--browserUrl=http://127.0.0.1:9222 --no-usage-statistics --no-performance-crux`，選配 `--slim`）；**絕不取代 `social_browser` 或灌入 Gemma 4 E4B 預設 10 工具預算** |
 | **`v0.9.0`** | **互動式 Coser 與作品標籤記憶庫（`known_handles.local.yaml` ＋ `hashtag_presets.local.yaml`）** | `ROADMAP` | 審閱 Web UI（`:8095`）一鍵記憶 `coser_handle`/別名與作品標籤組（`flock`+`0600`+`.gitignore`），離線草稿自動命中帶出建議值（維持 `needs_confirm=true`、零雲端同步、維持 `10 <= 10` MCP 工具） |
 | **`v0.8.0`** | **Gemma 4 E4B 視覺輔助選圖、首圖排序與角色／作品 `extra_hashtags` 建議** | `ROADMAP` | 本機視覺模型唯讀分析 `./media_inbox/` 圖片，於草稿輸出建議首圖排序與候選 `extra_hashtags`（不直接覆寫、須人工確認） |
+| **`v0.7.3`** | **維運穩定度強化：Chrome 孤兒 PID 自癒、IG UI Selector 健康巡檢與 2027 場次日曆** | `ROADMAP` | 原規劃編號 `v0.6.3` 順延重編；自動同步／清理脫鉤的專用 `chrome-profile` 孤兒 PID（解決 `chrome.pid` 遺失誤判 `STOPPED`）、唯讀巡檢 EN/ZH-TW/JA 側欄與 Modal selector 漂移告警、補齊 2027 台灣場次日曆（FF/CWT/PF/CCF） |
+| **`v0.7.2`** | **建立草稿前 Chatbox 交互式必要參數確認（專案硬閘門 ＋ Prompt 提問規則）** | **`COMPLETED`** | 混合架構（維持 `10 <= 10` MCP 工具、描述 `<= 320` 字）：`build_batch_draft()` 輸出精簡 `required_prompts`、`social_stage_post(dry_run=True)` 新增 `require_complete: bool = False` 硬閘門阻擋缺漏落盤、`02_task_ig_workflow.md` Task A 規範 Chatbox 一次收齊缺漏參數（`pytest` 5 檔共 `141 passed in 2.95s`，Exit `0`） |
 | **`v0.7.1`** | **Hotfix：`coser_handle` 頂層參數補齊、`.runtime/drafts/` 雙向同步、`@handle` 正規化與 4B Bridge 防呆** | **`COMPLETED`** | 修復 `social_stage_post(dry_run=True)` 缺頂層 `coser_handle`、草稿與預覽／Web UI 單向斷鏈、`gemini_bridge` 未正規化 `template_vars` JSON 字串與前導 `@` 之問題（維持 `10` 工具 / 描述 `<= 320` 字；`pytest` 5 檔共 `141 passed in 3.26s`，Exit `0`） |
 | **`v0.7.0`** | **本機輕量審閱 Web UI（`127.0.0.1:8095`）暨 SHA-256 防重發歷史帳本** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（最終 commit/push 依規範暫緩待人類檢閱；SHA-256 只讀集合指紋、`flock`+`0600` `.runtime/publish_history.json`、FastAPI `:8095` + `0600` `ui.token` + `401/403` CSRF + `MediaGuard` GPS 脫敏縮圖 + 兩階段 `confirm_token`、維持 `10` 工具 / 最大描述 `195` 字、Stage 3B 覆蓋率 `90.66%` / Exit `0`、Stage 4 Exit `0`、Stage 5 實測 3x `/health 200` + 原檔 SHA-256 零異動） |
-| **`v0.6.3`** | **維運穩定度強化：Chrome 孤兒 PID 自癒、IG UI Selector 健康巡檢與 2027 場次日曆** | `ROADMAP` | 自動同步／清理脫鉤的專用 `chrome-profile` 孤兒 PID（解決 `chrome.pid` 遺失誤判 `STOPPED`）、唯讀巡檢 EN/ZH-TW/JA 側欄與 Modal selector 漂移告警、補齊 2027 台灣場次日曆（FF/CWT/PF/CCF） |
 | **`v0.6.2`** | **IG 日文新版側欄相容修復（`svg[aria-label="投稿"]`）、離線貼文草稿自動生成（`draft`）與多批次預覽** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（最終 commit/push 依規範暫緩待人類檢閱；修復 JA 側欄 `svg[aria-label="投稿"]`、`お知らせをオンにする` 通知彈窗與 `/explore/` 搜尋覆蓋層；新增 `draft_builder.py` / 雙層 `batch_meta.yaml` / `dry_run=True` `0600` 落盤、維持 `10` 工具 / 最大描述 `191` 字；Stage 3B/4 Exit `0`、實機 `session: authenticated` 與 `inbox_search:乙醚: no_results` 通過） |
 | **`v0.6.1`** | **取消全域安裝收斂專案邊界、`gemini_bridge` MCP ServerName 防呆與 `social_inspect_media` 權限白名單修復** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（最終 commit/push 依規範暫緩待人類檢閱；`0` 全域寫入、5 allow 含 `social_inspect_media` / 5 ask、`<mcp_servers>` 截斷保留與雙路徑 `ServerName="social_browser"` 正規化、Stage 3B/4 Exit `0`、3x `8080/8090` `200 OK` 與 3x 10 工具 MCP stdio 實測通過） |
 | **`v0.6.0`** | **EXIF/媒體檢視 MCP 工具（`social_inspect_media`）、`media_inbox` 子目錄找 Coser、孫目錄多批次佇列暨照片自動標記** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（`cp/CP-5-20261217_130745`；新增第 10 工具 `social_inspect_media` 含 GPS 脫敏、子目錄 IG 搜尋找 Coser、孫目錄多批次佇列、預設照片自動標記與 10 張輪播檢核） |
@@ -24,10 +25,41 @@
 | **`v0.2.0`** | IG 排程發文、Hashtag 正規化與內文 `@` 標註 | `COMPLETED` | 已通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（`cp/CP-5-20261216_012442`） |
 
 ```text
-  [v0.6.1 COMPLETED] ──► [v0.6.2 COMPLETED] ──► [v0.6.3 ROADMAP] ──► [v0.7.0 COMPLETED] ──► [v0.8.0 ROADMAP] ──► [v0.9.0 ROADMAP] ──► [v0.10.0 ROADMAP]
-   專案自包含+ServerName  JA側欄+離線草稿     PID自癒+巡檢+2027    Web UI(:8095)+防重發  Gemma4視覺選圖/標籤  Coser/標籤記憶庫   DevTools除錯伴生
+  [v0.6.1 COMPLETED] ──► [v0.6.2 COMPLETED] ──► [v0.7.0~v0.7.2 COMPLETED] ──► [v0.7.3 ROADMAP] ──► [v0.8.0 ROADMAP] ──► [v0.9.0 ROADMAP] ──► [v0.10.0 ROADMAP]
+   專案自包含+ServerName  JA側欄+離線草稿     Web UI/Handle同步/草稿閘門   PID自癒+巡檢+2027    Gemma4視覺選圖/標籤  Coser/標籤記憶庫   DevTools除錯伴生
    排程/9工具   範本/EXIF     容器化(封存)         原生Metal    EXIF MCP+自動標記      取消全域安裝+專案自包含+權限白名單
 ```
+
+---
+
+## `[v0.7.2]` 建立草稿前 Chatbox 交互式必要參數確認（混合方案・Completed）
+
+> **定位**：採「**專案輕量硬閘門 ＋ Prompt 精簡提問規則**」混合架構。程式端擋住殘缺草稿並輸出結構化缺漏清單；Prompt 端規範 Gemma 4 E4B 在 Chatbox 以編號清單一次收齊必要參數，避免長對話偷跑落盤 `@<TODO_COSER_HANDLE>`。
+> - **硬限制對齊**：維持 **`10 <= 10` MCP 工具**（零新增問答工具）、工具描述 **`<= 320` 字**、`config/settings.yaml` `max_system_chars: 3200`、完整向下相容既有 `dry_run=True` 測試（預設 `require_complete=False`）。
+> - **預估工時**：約 **30–40 分鐘**（實作 ＋ 回歸測試）。
+
+```text
+  [1. 離線掃描與缺漏偵測]
+    social_inspect_media(include_draft_preview=True, auto_search_ig=False)
+          │
+          ▼ (build_batch_draft 輸出 missing_fields + required_prompts)
+  ┌─ missing_fields 非空 或 needs_confirm == true？
+  │   ├─ 是 ──► [2. Chatbox 交互確認（Prompt 規則）]
+  │   │          一次條列缺漏/衝突項目 + 自動偵測值/候選，暫停等使用者回覆
+  │   │          (若 4B 模型誤偷跑 social_stage_post(dry_run=True, require_complete=True)，
+  │   │           後端拒絕寫入 .runtime/drafts/，回傳 status="needs_input" + required_prompts)
+  │   └─ 否 ──► [3. 安全落地完整 0600 草稿]
+  │              social_stage_post(..., coser_handle=..., dry_run=True, require_complete=True)
+  │                └─ draft_saved=True，零 @<TODO_COSER_HANDLE>
+```
+
+- **變更範圍與觸及檔案**：
+  1. `src/social/draft_builder.py`：於 `build_batch_draft()` 回傳 dict 新增 `required_prompts: list[dict[str, Any]]`，僅針對 `missing_fields` 或衝突／待確認項目產生精簡條目（欄位：`field`、`reason`、`current_value`、`suggested_value`、`example`）。
+  2. `src/mcp_social_server.py`：`social_stage_post(...)` 新增選填參數 `require_complete: bool = False`（docstring 維持 `<= 320` 字）。當 `dry_run=True` 且 `require_complete=True` 且 `draft["missing_fields"]` 非空時，**絕不寫入 `.runtime/drafts/`**，直接回傳 `status: "needs_input"`、`draft_saved: False`、`missing_fields` 與 `required_prompts`（預設 `False` 保留既有測試向下相容）。
+  3. `templates/prompts/02_task_ig_workflow.md`：更新 Task A 規則：檢視 `missing_fields` / `required_prompts`，有缺漏時以單一編號清單附上已偵測預設值／候選值向使用者一次問完並暫停；收到確認後再以 `dry_run: true, require_complete: true` 呼叫 `social_stage_post`。
+  4. `tests/test_v072_pre_draft_interactive_gate.py`：新增回歸測試，涵蓋 `required_prompts` 結構與內容、`require_complete=True` 阻擋落盤並回傳 `needs_input`、`require_complete=False` 向下相容、完整參數成功回傳 `draft_saved=True`、以及 `10` 工具 / `<= 320` 字上限。
+- **驗證指令**：
+  - `.venv/bin/pytest -q tests/test_v072_pre_draft_interactive_gate.py tests/test_v071_coser_handle_sync_hotfix.py tests/test_v062_draft_and_ja_nav.py tests/test_v070_ui_and_publish_history.py`（全部通過且 Exit `0`）。
 
 ---
 
@@ -84,7 +116,7 @@
   - **嚴格隔離 `Gemma 4 E4B` 預設工具預算**：
     - 絕不預設載入 `.runtime/agy-local-settings.json` 白名單；`social_browser` 維持嚴格 **`10 <= 10` MCP 工具**與 5 allow / 5 ask 權限邊界。
   - **雙場景除錯 Runbook**：
-    - **IG 前端改版排錯**：結合 `take_snapshot`、`list_console_messages`、`list_network_requests` 快速定位新語系／新版側欄與 Modal selector 漂移，反哺 `src/platforms/instagram.py` 與 `v0.6.3` Selector 巡檢。
+    - **IG 前端改版排錯**：結合 `take_snapshot`、`list_console_messages`、`list_network_requests` 快速定位新語系／新版側欄與 Modal selector 漂移，反哺 `src/platforms/instagram.py` 與 `v0.7.3` Selector 巡檢。
     - **本機審閱 Web UI（`127.0.0.1:8095`）除錯**：診斷前端排版、JS 錯誤、縮圖載入與 `ui.token` / CSRF `401/403` 請求細節。
   - **資安與隱私紅線**：
     - 強制啟用 `--no-usage-statistics` 與 `--no-performance-crux`（零遙測與零 CrUX URL 外傳）。
@@ -134,6 +166,20 @@
 
 ---
 
+## `[v0.7.3]` 維運穩定度強化：Chrome 孤兒 PID 自癒、IG UI Selector 健康巡檢與 2027 場次日曆規劃（Roadmap）
+
+> `/grill-me`（2026-12-23）規劃，排定於 `v0.7.2` 之後、`v0.8.0` 之前執行（原規劃編號 `v0.6.3` 順延重編），優先把日常維運穩定度打牢。
+
+- **Chrome 孤兒 PID 自動偵測自癒 (`scripts/agy-daemon`, `scripts/start_chrome.sh`)**：
+  - 解決 `chrome.pid` 遺失或 Chrome 自動重啟（如 `2026-12-22` 實測 PID `1109 → 32185`）導致 `./scripts/agy-daemon status` 誤顯示 `STOPPED` 問題。
+  - `status` 與 `up social` 偵測 `9222` 已回應且行程符合 `--user-data-dir=<REPO_ROOT>/chrome-profile`（`ps -ww` + macOS `/private/*` 比對，絕不碰個人 Chrome）時，自動同步寫回 `.runtime/chrome.pid` 並回報 `RECOVERED_PID`；啟動前若遇指向不存在 PID 的 `Singleton*` 殘留鎖檔則安全清理。
+- **IG UI Selector 唯讀健康巡檢 (`scripts/agy-daemon check-ui` / `src/platforms/instagram.py`)**：
+  - 唯讀偵測目前可見 Chrome 內 IG Web 語系（EN / ZH-TW / JA）之關鍵側欄與導覽 selector（建立／搜尋／首頁／登入態），輸出 JSON 健檢報告與缺漏警告（**0 寫入、0 點擊發文**），避免 IG 前端改版直到發文當下才發現 `unknown_state`。
+- **2027 台灣場次日曆擴充 (`config/events_calendar.yaml`)**：
+  - 補齊 2027 全年台灣主要同人／Cosplay 場次（FF / CWT / CWT-T / CWT-K / PF / CCF），維持既定 YAML schema 與日期防錯驗證，同步涵蓋離線測試。
+
+---
+
 ## `[v0.7.0]` 本機輕量審閱 Web UI（`127.0.0.1:8095`）暨 SHA-256 防重發歷史帳本規劃（Completed @ `CP-5`）
 
 > `/grill-me`（2026-12-23）已鎖定架構、防重發策略與本機資安邊界；暫緩 Threads 多平台擴充。
@@ -148,20 +194,6 @@
 - **本機資安防線**：
   - 強制綁定 `127.0.0.1:8095` + 每次啟動產生隨機 Session Token（`.runtime/ui.token`，`0600`）+ 嚴格 `Host` / `Origin` CSRF 檢核；所有縮圖讀取經 `MediaGuard` 防路徑穿越。
   - **嚴守兩階段紅線**：Web UI 僅將確認後的草稿送入 `social_stage_post` 顯示預覽截圖與單次 `confirm_token`，須再次點擊「確認排程／發佈」才呼叫 `social_publish_staged(confirm_token)`。
-
----
-
-## `[v0.6.3]` 維運穩定度強化：Chrome 孤兒 PID 自癒、IG UI Selector 健康巡檢與 2027 場次日曆規劃（Roadmap）
-
-> `/grill-me`（2026-12-23）排定緊接於 `v0.6.2` 之後、`v0.7.0` 之前執行，優先把日常維運穩定度打牢。
-
-- **Chrome 孤兒 PID 自動偵測自癒 (`scripts/agy-daemon`, `scripts/start_chrome.sh`)**：
-  - 解決 `chrome.pid` 遺失或 Chrome 自動重啟（如 `2026-12-22` 實測 PID `1109 → 32185`）導致 `./scripts/agy-daemon status` 誤顯示 `STOPPED` 問題。
-  - `status` 與 `up social` 偵測 `9222` 已回應且行程符合 `--user-data-dir=<REPO_ROOT>/chrome-profile`（`ps -ww` + macOS `/private/*` 比對，絕不碰個人 Chrome）時，自動同步寫回 `.runtime/chrome.pid` 並回報 `RECOVERED_PID`；啟動前若遇指向不存在 PID 的 `Singleton*` 殘留鎖檔則安全清理。
-- **IG UI Selector 唯讀健康巡檢 (`scripts/agy-daemon check-ui` / `src/platforms/instagram.py`)**：
-  - 唯讀偵測目前可見 Chrome 內 IG Web 語系（EN / ZH-TW / JA）之關鍵側欄與導覽 selector（建立／搜尋／首頁／登入態），輸出 JSON 健檢報告與缺漏警告（**0 寫入、0 點擊發文**），避免 IG 前端改版直到發文當下才發現 `unknown_state`。
-- **2027 台灣場次日曆擴充 (`config/events_calendar.yaml`)**：
-  - 補齊 2027 全年台灣主要同人／Cosplay 場次（FF / CWT / CWT-T / CWT-K / PF / CCF），維持既定 YAML schema 與日期防錯驗證，同步涵蓋離線測試。
 
 ---
 

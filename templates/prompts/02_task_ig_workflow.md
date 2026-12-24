@@ -39,22 +39,25 @@ Reply in concise Taiwanese Traditional Mandarin (繁體中文（台灣）).
    - Do NOT move, modify, rename, or delete any file in `./media_inbox/`.
 3. Check `already_posted` status tracked by `.runtime/publish_history.json` (SHA-256 fingerprint).
    - Skip ready-to-stage drafts for `already_posted=true` batches unless `force_redraft=true` is explicitly requested.
-4. ONLY if "Save validated 0600 offline draft" is `true` and the batch has no blocking missing fields (or when explicitly requested to draft), invoke `call_mcp_tool`:
-   {
-     "ServerName": "social_browser",
-     "ToolName": "social_stage_post",
-     "Arguments": {
-       "media_paths": ["<exact paths from inspection>"],
-       "template_id": "ig_cosplay_event_v1",
-       "coser_handle": "<confirmed_handle_or_null>",
-       "template_vars": {
-         "coser_handle": "<confirmed_handle>"
-       },
-       "dry_run": true,
-       "force_redraft": [false_or_true]
+4. Before saving a draft, check `missing_fields` and `required_prompts` from `social_inspect_media`:
+   - If `missing_fields` is non-empty (or `needs_confirm=true`), STOP and ask the user for ALL missing/conflicting parameters in a single numbered list in Chatbox (include auto-detected values, `suggested_coser_handle`, and `example`). Do NOT save an incomplete draft yet.
+   - ONLY once the user replies with confirmed values (and "Save validated 0600 offline draft" is `true`), invoke `call_mcp_tool`:
+     {
+       "ServerName": "social_browser",
+       "ToolName": "social_stage_post",
+       "Arguments": {
+         "media_paths": ["<exact paths from inspection>"],
+         "template_id": "ig_cosplay_event_v1",
+         "coser_handle": "<confirmed_handle_or_null>",
+         "template_vars": {
+           "coser_handle": "<confirmed_handle>"
+         },
+         "dry_run": true,
+         "require_complete": true,
+         "force_redraft": [false_or_true]
+       }
      }
-   }
-   - Confirm zero Chrome launch, zero upload, and zero `confirm_token` issued.
+   - Confirm zero Chrome launch, zero upload, and zero `confirm_token` issued. If the tool returns `"status": "needs_input"`, relay `required_prompts` in Chatbox and wait for user input.
 5. Present the result in Taiwanese Traditional Mandarin with:
    - A compact batch table (`batch_id`, image count, aspect warning, EXIF date/camera, matched `event_code`/`DayN`, `already_posted`, `missing_fields`, `suggested_coser_handle`, `ready_to_stage`).
    - Drafted caption preview (clearly flag `@<TODO_COSER_HANDLE>` or any two-tier `batch_meta.yaml` conflicts).
