@@ -223,6 +223,22 @@ servers["social_browser"] = {
 }
 mcp_data["mcpServers"] = servers
 write_json_atomic_600(mcp_config_path, mcp_data)
+
+plugin_dir = repo_root / ".agents" / "plugins" / "social-browser"
+plugin_dir.mkdir(parents=True, exist_ok=True)
+plugin_manifest_path = plugin_dir / "plugin.json"
+if not plugin_manifest_path.exists():
+    write_json_atomic_600(plugin_manifest_path, {"name": "social-browser", "version": "0.7.4"})
+plugin_mcp_path = plugin_dir / "mcp_config.json"
+plugin_mcp_data = load_json_object(plugin_mcp_path)
+plugin_servers = plugin_mcp_data.get("mcpServers")
+if plugin_servers is None:
+    plugin_servers = {}
+elif not isinstance(plugin_servers, dict):
+    raise SystemExit(f"ERROR: 'mcpServers' in {plugin_mcp_path} must be a JSON object.")
+plugin_servers["social_browser"] = servers["social_browser"]
+plugin_mcp_data["mcpServers"] = plugin_servers
+write_json_atomic_600(plugin_mcp_path, plugin_mcp_data)
 PY
 
 echo "=== [4/4] Finalizing ==="

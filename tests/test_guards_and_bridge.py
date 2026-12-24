@@ -554,3 +554,127 @@ def test_ec16_streaming_and_json_fallback_normalize_server_name(
     assert calls[0]["args"] == {"ServerName": "social_browser", "ToolName": "social_inspect_media"}
     assert calls[1]["args"] == {"ServerName": "social_browser", "ToolName": "social_read"}
     assert calls[2]["args"] == {"ServerName": "custom_server", "ToolName": "other_tool"}
+
+
+def test_v073_bridge_blocks_noise_tools_and_warns_missing_call_mcp_tool(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    cfg = AppConfig()
+    noise_names = [
+        "manage_task",
+        "invoke_subagent",
+        "define_subagent",
+        "manage_subagents",
+        "swarm",
+        "run_workflow",
+        "send_message",
+        "schedule",
+        "search_marketplace",
+        "list_plugin_accounts",
+    ]
+    keep_names = ["call_mcp_tool", "read_file", "write_file", "run_command"]
+    body = {
+        "contents": [{"role": "user", "parts": [{"text": "hello"}]}],
+        "tools": [
+            {
+                "functionDeclarations": [
+                    {"name": n, "description": n} for n in (*noise_names, *keep_names)
+                ]
+            }
+        ],
+    }
+
+    with caplog.at_level("INFO", logger="gemini_bridge"):
+        payload = build_openai_payload(body, cfg, stream=False)
+
+    forwarded = [t["function"]["name"] for t in payload["tools"]]
+    for noise in noise_names:
+        assert noise not in forwarded
+    assert forwarded == keep_names
+    assert "bridge tools: incoming=14 forwarded=" in caplog.text
+
+    caplog.clear()
+    missing_body = {
+        "contents": [{"role": "user", "parts": [{"text": "hello"}]}],
+        "tools": [{"functionDeclarations": [{"name": "read_file", "description": "r"}]}],
+    }
+    with caplog.at_level("WARNING", logger="gemini_bridge"):
+        build_openai_payload(missing_body, cfg, stream=False)
+    assert "call_mcp_tool missing from agy declarations" in caplog.text
+
+
+def test_v073_agy_local_locks_cwd_to_repo_root() -> None:
+    script_path = Path(__file__).resolve().parent.parent / "scripts" / "agy-local"
+    text = script_path.read_text(encoding="utf-8")
+    cd_idx = text.rfind('cd "$REPO_ROOT"')
+    exec_idx = text.find('exec "$AGY_BIN"')
+    assert cd_idx != -1, 'scripts/agy-local must cd "$REPO_ROOT" before exec "$AGY_BIN"'
+    assert exec_idx != -1
+    assert cd_idx < exec_idx
+    assert 'SERVER_MODE_ARGS=("--no-server")' in text
+    assert '"$arg" == "--server"' in text
+    assert '"${SERVER_MODE_ARGS[@]}" --settings "$SETTINGS_FILE"' in text
+
+
+def test_v074_detect_social_mcp_server_name_and_plugin_assets() -> None:
+    from src.gemini_bridge import detect_social_mcp_server_name
+
+    # Only namespaced plugin server present
+    plugin_body = {
+        "systemInstruction": {
+            "parts": [
+                {
+                    "text": (
+                        "<mcp_servers>\n"
+                        "# social-browser_social_browser\n"
+                        "Lazy:\n"
+                        "social_inspect_media\n"
+                        "</mcp_servers>"
+                    )
+                }
+            ]
+        }
+    }
+    assert detect_social_mcp_server_name(plugin_body) == "social-browser_social_browser"
+
+    # Both present -> prefer canonical social_browser
+    both_body = {
+        "systemInstruction": {
+            "parts": [
+                {
+                    "text": (
+                        "<mcp_servers>\n"
+                        "# social-browser_social_browser\n"
+                        "Lazy:\n"
+                        "social_inspect_media\n"
+                        "# social_browser\n"
+                        "Lazy:\n"
+                        "social_inspect_media\n"
+                        "</mcp_servers>"
+                    )
+                }
+            ]
+        }
+    }
+    assert detect_social_mcp_server_name(both_body) == "social_browser"
+
+    # Missing <mcp_servers> -> fallback to social_browser
+    assert detect_social_mcp_server_name({"systemInstruction": {"parts": [{"text": "hi"}]}}) == "social_browser"
+
+    # normalize_mcp_tool_args respects explicit detected server_name
+    rewritten = normalize_mcp_tool_args(
+        "call_mcp_tool",
+        {"ServerName": "social_browser", "ToolName": "social_inspect_media"},
+        server_name="social-browser_social_browser",
+    )
+    assert rewritten["ServerName"] == "social-browser_social_browser"
+
+    # Plugin manifest, .gitignore, and setup_mac.sh checks
+    repo_root = Path(__file__).resolve().parent.parent
+    manifest = json.loads((repo_root / ".agents" / "plugins" / "social-browser" / "plugin.json").read_text(encoding="utf-8"))
+    assert manifest["name"] == "social-browser"
+    assert manifest.get("version")
+    gitignore_text = (repo_root / ".gitignore").read_text(encoding="utf-8")
+    assert ".agents/plugins/social-browser/mcp_config.json" in gitignore_text
+    setup_text = (repo_root / "scripts" / "setup_mac.sh").read_text(encoding="utf-8")
+    assert ".agents/plugins/social-browser" in setup_text or '("plugins" / "social-browser")' in setup_text or '"plugins" / "social-browser"' in setup_text

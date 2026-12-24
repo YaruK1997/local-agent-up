@@ -12,6 +12,9 @@
 | **`v0.9.0`** | **互動式 Coser 與作品標籤記憶庫（`known_handles.local.yaml` ＋ `hashtag_presets.local.yaml`）** | `ROADMAP` | 審閱 Web UI（`:8095`）一鍵記憶 `coser_handle`/別名與作品標籤組（`flock`+`0600`+`.gitignore`），離線草稿自動命中帶出建議值（維持 `needs_confirm=true`、零雲端同步、維持 `10 <= 10` MCP 工具） |
 | **`v0.8.0`** | **Gemma 4 E4B 視覺輔助選圖、首圖排序與角色／作品 `extra_hashtags` 建議** | `ROADMAP` | 本機視覺模型唯讀分析 `./media_inbox/` 圖片，於草稿輸出建議首圖排序與候選 `extra_hashtags`（不直接覆寫、須人工確認） |
 | **`v0.7.3`** | **維運穩定度強化：Chrome 孤兒 PID 自癒、IG UI Selector 健康巡檢與 2027 場次日曆** | `ROADMAP` | 原規劃編號 `v0.6.3` 順延重編；自動同步／清理脫鉤的專用 `chrome-profile` 孤兒 PID（解決 `chrome.pid` 遺失誤判 `STOPPED`）、唯讀巡檢 EN/ZH-TW/JA 側欄與 Modal selector 漂移告警、補齊 2027 台灣場次日曆（FF/CWT/PF/CCF） |
+| **`v0.7.5`** | **Hotfix：Gemma 4 Thinking 模式熱切換開關（策略 A：Bridge 請求層主控 ＋ Server 預算兜底）** | `ROADMAP` | 解決 `llama-server --jinja` 預設開啟 Gemma 4 Thinking 導致單輪消耗 800–2,142 tokens（90–236s）與 M3 Air 熱降頻痛點；採策略 A，於 `settings.yaml` / `config.py` 新增 `enable_thinking`（預設 `false`）與 `thinking_budget`，由 `gemini_bridge.py` 注入 `chat_template_kwargs` 動態熱切換（免重載模型）並相容 `thinkingConfig` 覆寫 |
+| **`v0.7.4`** | **Hotfix：專案級 `social-browser` Plugin 封裝與 `gemini_bridge` MCP `ServerName` 自動偵測** | **`COMPLETED`** | 修正 `agy` CLI 不掃描散落 `.agents/mcp_config.json` 之問題：封裝 `.agents/plugins/social-browser/`（零全域寫入），實測 `bridge.log` `incoming=15 -> 18` 並出現 `call_mcp_tool`；補上 `detect_social_mcp_server_name()` 自動適配 `social-browser_social_browser` 命名空間（`bash -n` 通過、`pytest` 2 檔共 `103 passed in 31.02s`，Exit `0`） |
+| **`v0.7.3`** | **Hotfix：鎖定 `agy-local` 啟動目錄、過濾 4B Bridge 噪音工具暨轉發觀測日誌** | **`COMPLETED`** | 修正 Gemma 4 E4B 誤用 `manage_task`／腦補「無法同步呼叫 MCP」問題：強制 `agy-local` `cd "$REPO_ROOT"` 必載 `.agents/mcp_config.json`、`gemini_bridge.py` 剔除 10 個噪音工具並記錄轉發工具清單與缺漏告警（`bash -n` 通過、`pytest` 4 檔共 `114 passed in 30.46s`，Exit `0`） |
 | **`v0.7.2`** | **建立草稿前 Chatbox 交互式必要參數確認（專案硬閘門 ＋ Prompt 提問規則）** | **`COMPLETED`** | 混合架構（維持 `10 <= 10` MCP 工具、描述 `<= 320` 字）：`build_batch_draft()` 輸出精簡 `required_prompts`、`social_stage_post(dry_run=True)` 新增 `require_complete: bool = False` 硬閘門阻擋缺漏落盤、`02_task_ig_workflow.md` Task A 規範 Chatbox 一次收齊缺漏參數（`pytest` 5 檔共 `141 passed in 2.95s`，Exit `0`） |
 | **`v0.7.1`** | **Hotfix：`coser_handle` 頂層參數補齊、`.runtime/drafts/` 雙向同步、`@handle` 正規化與 4B Bridge 防呆** | **`COMPLETED`** | 修復 `social_stage_post(dry_run=True)` 缺頂層 `coser_handle`、草稿與預覽／Web UI 單向斷鏈、`gemini_bridge` 未正規化 `template_vars` JSON 字串與前導 `@` 之問題（維持 `10` 工具 / 描述 `<= 320` 字；`pytest` 5 檔共 `141 passed in 3.26s`，Exit `0`） |
 | **`v0.7.0`** | **本機輕量審閱 Web UI（`127.0.0.1:8095`）暨 SHA-256 防重發歷史帳本** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（最終 commit/push 依規範暫緩待人類檢閱；SHA-256 只讀集合指紋、`flock`+`0600` `.runtime/publish_history.json`、FastAPI `:8095` + `0600` `ui.token` + `401/403` CSRF + `MediaGuard` GPS 脫敏縮圖 + 兩階段 `confirm_token`、維持 `10` 工具 / 最大描述 `195` 字、Stage 3B 覆蓋率 `90.66%` / Exit `0`、Stage 4 Exit `0`、Stage 5 實測 3x `/health 200` + 原檔 SHA-256 零異動） |
@@ -25,10 +28,97 @@
 | **`v0.2.0`** | IG 排程發文、Hashtag 正規化與內文 `@` 標註 | `COMPLETED` | 已通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（`cp/CP-5-20261216_012442`） |
 
 ```text
-  [v0.6.1 COMPLETED] ──► [v0.6.2 COMPLETED] ──► [v0.7.0~v0.7.2 COMPLETED] ──► [v0.7.3 ROADMAP] ──► [v0.8.0 ROADMAP] ──► [v0.9.0 ROADMAP] ──► [v0.10.0 ROADMAP]
-   專案自包含+ServerName  JA側欄+離線草稿     Web UI/Handle同步/草稿閘門   PID自癒+巡檢+2027    Gemma4視覺選圖/標籤  Coser/標籤記憶庫   DevTools除錯伴生
+  [v0.6.1 COMPLETED] ──► [v0.6.2 COMPLETED] ──► [v0.7.0~v0.7.4 COMPLETED] ──► [v0.7.5 HOTFIX] ──► [v0.7.3 ROADMAP] ──► [v0.8.0 ROADMAP] ──► [v0.9.0 ROADMAP] ──► [v0.10.0 ROADMAP]
+   專案自包含+ServerName  JA側欄+離線草稿     Web UI/Handle/閘門/Plugin    Thinking熱切換     PID自癒+巡檢+2027    Gemma4視覺選圖/標籤  Coser/標籤記憶庫   DevTools除錯伴生
    排程/9工具   範本/EXIF     容器化(封存)         原生Metal    EXIF MCP+自動標記      取消全域安裝+專案自包含+權限白名單
 ```
+
+---
+
+## `[v0.7.5]` Hotfix：Gemma 4 Thinking 模式熱切換開關（策略 A・Roadmap）
+
+> **分類判定：`Hotfix`（Patch 版號 `v0.7.5`）**
+> - 針對既有執行效能與延遲痛點修補（`.runtime/logs/llama.log` 實測 `llama-server --jinja` 預設開啟 Gemma 4 Thinking，單輪常消耗 `800–2,142 tokens` / `90–236s`，並於無風扇 M3 Air 觸發熱降頻至 `7–8 t/s`、偶發 `2 t/s`）。
+> - 變更邊界小且完全向下相容（零新增 MCP 工具、維持 `10 <= 10` 工具預算與既有 API 契約），符合本專案 `v0.7.1`/`v0.7.3`/`v0.7.4` Bridge 調校類 Hotfix 慣例。
+
+> **設計策略（策略 A：動態熱切換）**：`llama-server` 維持 `--reasoning auto`（免重載模型），由 `config/settings.yaml`（與環境變數）作為單一設定來源，透過 `src/gemini_bridge.py` 在每次請求注入 `chat_template_kwargs.enable_thinking` 控制開關，修改設定後僅需 `agy-daemon restart bridge`（約 1 秒）即刻生效。
+
+```text
+  config/settings.yaml (llama.enable_thinking=false, thinking_budget=null)
+        │  ▲ (Env override: LLAMA_ENABLE_THINKING / LLAMA_THINKING_BUDGET)
+        ▼
+  src/gemini_bridge.py :: build_openai_payload()
+    ├─ 優先序：generationConfig.thinkingConfig.thinkingBudget (0=關 / >0=開) > cfg.llama.enable_thinking
+    ├─ 注入 payload["chat_template_kwargs"] = {"enable_thinking": thinking_enabled}
+    ├─ 過濾空白 reasoning_content（避免關閉時回傳空白 thought: true part）
+    └─ GET /health 曝露 enable_thinking 狀態供維運觀測
+        │
+        ▼
+  llama-server v1.1.1+ (:8080, --jinja, --reasoning auto; 若設 LLAMA_THINKING_BUDGET 則帶 --reasoning-budget)
+```
+
+- **修補範圍**：
+  1. `config/settings.yaml`、`src/config.py`：`LlamaConfig` 新增 `enable_thinking: bool = False` 與 `thinking_budget: int | None = None`，於 `load_config()` 補上 `LLAMA_ENABLE_THINKING`（嚴格布林解析，非法值拋 `GuardError`）與 `LLAMA_THINKING_BUDGET`（允許 `None` 或 `>= 0` 整數）覆寫驗證。
+  2. `src/gemini_bridge.py`：`build_openai_payload()` 依優先序（`generationConfig.thinkingConfig` > `cfg.llama.enable_thinking`）注入 `chat_template_kwargs: {"enable_thinking": ...}`；`openai_response_to_gemini()` 與 `sse_generator()` 過濾僅含空白的 `reasoning_content`；`GET /health` 回傳補上 `"enable_thinking"`。
+  3. `scripts/start_llama.sh`：維持 `--reasoning auto` 以支援 Bridge 動態熱切換；選配支援 `LLAMA_THINKING_BUDGET`（有設值時附加 `--reasoning-budget`）。
+  4. `tests/test_guards_and_bridge.py`：新增 `enable_thinking` 預設關閉／開啟、`thinkingConfig.thinkingBudget` 覆寫、空白 `reasoning_content` 過濾、`/health` 欄位與環境變數非法值拋 `GuardError` 測試。
+- **驗收與安全紅線**：
+  - 維持 **`10 <= 10` MCP 工具**與單描述 `<= 320` 字元，不更動任何發佈／核可門鎖。
+  - 驗證指令：`bash -n scripts/start_llama.sh && .venv/bin/pytest -q tests/test_guards_and_bridge.py`；實機跑 `tests/test_tool_calling_e4b.py` 確認關閉 Thinking 後不輸出 `thought: true` 且 `social_read` 工具呼叫維持通過。
+
+---
+
+## `[v0.7.4]` Hotfix：專案級 `social-browser` Plugin 封裝與 `gemini_bridge` `ServerName` 自動偵測
+
+> **根因摘要**：`v0.7.3` 的觀測日誌證實 `agy` CLI 啟動時回報 `call_mcp_tool missing from agy declarations`（`incoming=15`）且 `agy mcp list` 為空——因 `agy` CLI 不會自動掃描散落的 `.agents/mcp_config.json`，必須包裝為專案級 Plugin `.agents/plugins/social-browser/`（零全域寫入）。掛載後 `bridge.log` 實測升級為 `incoming=18` 且 `forwarded` 出現 `call_mcp_tool`、`list_resources`、`read_resource`，並由 `gemini_bridge.py` 自動偵測命名空間後的 `ServerName`（`social-browser_social_browser` 或 `social_browser`）。
+
+```text
+  .agents/plugins/social-browser/
+    ├── plugin.json               ({"name": "social-browser", "version": "0.7.4"})
+    ├── mcp_config.example.json   (去路徑範本)
+    └── mcp_config.json           (0600, gitignored, 由 scripts/setup_mac.sh 同步產生)
+          │
+          ▼
+  agy-local ──► incoming=18 (含 call_mcp_tool, 0 warning)
+          │
+          ▼
+  gemini_bridge.detect_social_mcp_server_name()
+    ├─ 優先選用 "social_browser"
+    └─ 若僅有 Plugin 命名空間 ➔ 自動適配 "social-browser_social_browser"
+```
+
+- **修補範圍**：
+  1. `.agents/plugins/social-browser/{plugin.json, mcp_config.example.json, mcp_config.json (0600)}` 與 `.gitignore`。
+  2. `scripts/setup_mac.sh`：同步產生專案級 Plugin manifest 與 `0600` `mcp_config.json`（保留原 `.agents/mcp_config.json` 與 5 allow / 5 ask 權限不變）。
+  3. `src/gemini_bridge.py`：新增 `detect_social_mcp_server_name()` 並串接 `extract_system_text()`、`normalize_mcp_tool_args()`、`openai_response_to_gemini()` 與串流 `sse_generator()`。
+  4. `tests/test_guards_and_bridge.py`：驗證命名空間偵測、`ServerName` 正規化、Plugin manifest、`.gitignore` 與 `setup_mac.sh`。
+  5. `scripts/agy-local`：預設附加 `--no-server`（置於 `--settings` 之前，顯式傳入 `--server` 或 `--no-server` 時不重複附加），確保互動模式穩定載入專案級 MCP Plugin。
+- **驗證指令**：
+  - `bash -n scripts/setup_mac.sh && .venv/bin/pytest -q tests/test_guards_and_bridge.py tests/test_native_daemon_cli.py`
+
+---
+
+## `[v0.7.3]` Hotfix：鎖定 `agy-local` 啟動目錄、過濾 4B Bridge 噪音工具暨轉發觀測日誌
+
+> **根因摘要**：`./scripts/agy-local` 預設 `agy` 模式未執行 `cd "$REPO_ROOT"`（非根目錄啟動時吃不到 `.agents/mcp_config.json`）；且 `src/gemini_bridge.py` 僅以 `max_tools=12` 排序截斷，未濾除 `manage_task`／`invoke_subagent` 等噪音工具，導致 Gemma 4 E4B 誤把 `call_mcp_tool` 結構塞進 `manage_task` 並產生「無法同步呼叫 MCP」幻覺。
+
+```text
+  [修復後流程]
+    ./scripts/agy-local ──► 強制 cd "$REPO_ROOT" ──► 必載 .agents/mcp_config.json
+                                                              │
+                                                              ▼
+    gemini_bridge.convert_tools()
+      ├─ 剔除 BLOCKED_4B_NOISE_TOOLS (manage_task, invoke_subagent, swarm...)
+      ├─ 優先保留 call_mcp_tool / read_file / write_file / run_command
+      └─ INFO 記錄 forwarded=[...]；若缺 call_mcp_tool ➔ WARNING 明確告警
+```
+
+- **修補範圍**：
+  1. `scripts/agy-local`：於 `exec "$AGY_BIN"` 前強制執行 `cd "$REPO_ROOT"`。
+  2. `src/gemini_bridge.py`：新增 `BLOCKED_4B_NOISE_TOOLS` 黑名單濾除噪音工具，並記錄轉發清單與缺 `call_mcp_tool` 警告日誌。
+  3. `tests/test_guards_and_bridge.py`：驗證噪音工具剔除、`call_mcp_tool` 保留與缺失告警、以及 `scripts/agy-local` 內含 `cd "$REPO_ROOT"`。
+- **驗證指令**：
+  - `bash -n scripts/agy-local && .venv/bin/pytest -q tests/test_guards_and_bridge.py tests/test_native_daemon_cli.py tests/test_v071_coser_handle_sync_hotfix.py tests/test_v072_pre_draft_interactive_gate.py`
 
 ---
 

@@ -57,6 +57,8 @@ Options (must appear before agy arguments):
   --help-local   Show this local launcher help and exit
   --             Stop local option parsing; pass all remaining arguments to agy / SDK
 
+Default: agy mode passes --no-server for reliable project-scoped MCP plugin loading (pass --server to opt in to a shared server).
+
 Environment:
   LOCAL_AGENT_HOME         Base project directory (default: $REPO_ROOT)
   LOCAL_AGENT_RUNTIME_DIR  Runtime directory (default: $LOCAL_AGENT_HOME/.runtime)
@@ -255,9 +257,19 @@ export GOOGLE_GEMINI_BASE_URL="${GOOGLE_GEMINI_BASE_URL:-http://${BRIDGE_HOST}:$
 export GEMINI_API_BASE="${GEMINI_API_BASE:-http://${BRIDGE_HOST}:${BRIDGE_PORT}}"
 export OPENAI_API_BASE="${OPENAI_API_BASE:-http://${LLAMA_HOST}:${LLAMA_PORT}/v1}"
 
+cd "$REPO_ROOT"
+
+SERVER_MODE_ARGS=("--no-server")
+for arg in "$@"; do
+  if [[ "$arg" == "--server" || "$arg" == "--no-server" ]]; then
+    SERVER_MODE_ARGS=()
+    break
+  fi
+done
+
 if [[ -f "$SETTINGS_FILE" ]]; then
   export AGY_SETTINGS="$SETTINGS_FILE"
-  exec "$AGY_BIN" --settings "$SETTINGS_FILE" "$@"
+  exec "$AGY_BIN" "${SERVER_MODE_ARGS[@]}" --settings "$SETTINGS_FILE" "$@"
 fi
 
-exec "$AGY_BIN" "$@"
+exec "$AGY_BIN" "${SERVER_MODE_ARGS[@]}" "$@"

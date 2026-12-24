@@ -49,6 +49,7 @@ data/
 .agy/
 config/*.local.yaml
 .agents/mcp_config.json
+.agents/plugins/social-browser/mcp_config.json
 
 # --- Nested External Reference Repo ---
 Workflow-for-Agent/

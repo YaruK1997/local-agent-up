@@ -58,7 +58,45 @@ KNOWN_SOCIAL_MCP_TOOLS: frozenset[str] = frozenset(
 )
 
 
-def normalize_mcp_tool_args(fn_name: str, args: Any) -> Any:
+def _extract_raw_system_text(body: dict[str, Any]) -> str:
+    sys_inst = body.get("systemInstruction") or body.get("system_instruction")
+    if not sys_inst:
+        return ""
+    parts = sys_inst.get("parts", []) if isinstance(sys_inst, dict) else []
+    texts = [p.get("text", "") for p in parts if isinstance(p, dict) and p.get("text")]
+    return "\n".join(texts).strip()
+
+
+def detect_social_mcp_server_name(body: dict[str, Any]) -> str:
+    """Detect the active MCP ServerName for social_browser from <mcp_servers>."""
+    combined = _extract_raw_system_text(body)
+    if not combined:
+        return SOCIAL_MCP_SERVER_NAME
+    mcp_match = re.search(r"<mcp_servers>(.*?)</mcp_servers>", combined, flags=re.DOTALL)
+    if not mcp_match:
+        return SOCIAL_MCP_SERVER_NAME
+    mcp_text = mcp_match.group(1)
+    headings = list(re.finditer(r"^#\s+([^\s#]+)\s*$", mcp_text, flags=re.MULTILINE))
+    if not headings:
+        return SOCIAL_MCP_SERVER_NAME
+    names = [m.group(1) for m in headings]
+    if SOCIAL_MCP_SERVER_NAME in names:
+        return SOCIAL_MCP_SERVER_NAME
+    for idx, match in enumerate(headings):
+        name = match.group(1)
+        start = match.end()
+        end = headings[idx + 1].start() if idx + 1 < len(headings) else len(mcp_text)
+        block = mcp_text[start:end]
+        if name.endswith(f"_{SOCIAL_MCP_SERVER_NAME}") or "social_inspect_media" in block:
+            return name
+    return SOCIAL_MCP_SERVER_NAME
+
+
+def normalize_mcp_tool_args(
+    fn_name: str,
+    args: Any,
+    server_name: str = SOCIAL_MCP_SERVER_NAME,
+) -> Any:
     """Force canonical ServerName and normalize 4B social_stage_post arguments in call_mcp_tool."""
     if fn_name != "call_mcp_tool" or not isinstance(args, dict):
         return args
@@ -67,8 +105,8 @@ def normalize_mcp_tool_args(fn_name: str, args: Any) -> Any:
         return args
 
     out_args = dict(args)
-    if out_args.get("ServerName") != SOCIAL_MCP_SERVER_NAME:
-        out_args["ServerName"] = SOCIAL_MCP_SERVER_NAME
+    if out_args.get("ServerName") != server_name:
+        out_args["ServerName"] = server_name
 
     if tool_name == "social_stage_post" and isinstance(out_args.get("Arguments"), dict):
         tool_args = dict(out_args["Arguments"])
@@ -142,12 +180,7 @@ def normalize_schema(schema: Any) -> Any:
 
 
 def extract_system_text(body: dict[str, Any], cfg: AppConfig) -> str | None:
-    sys_inst = body.get("systemInstruction") or body.get("system_instruction")
-    if not sys_inst:
-        return None
-    parts = sys_inst.get("parts", []) if isinstance(sys_inst, dict) else []
-    texts = [p.get("text", "") for p in parts if isinstance(p, dict) and p.get("text")]
-    combined = "\n".join(texts).strip()
+    combined = _extract_raw_system_text(body)
     if not combined:
         return None
 
@@ -161,16 +194,33 @@ def extract_system_text(body: dict[str, Any], cfg: AppConfig) -> str | None:
                 if mcp_match.start() < len(prefix):
                     prefix = prefix[: mcp_match.start()].rstrip()
                 prefix = f"{prefix}\n\n{mcp_block}" if prefix else mcp_block
+        detected_server = detect_social_mcp_server_name(body)
         slim_footer = (
             "\n\n[Local Gemma 4 E4B Runtime Guidance]\n"
             "- Keep responses concise and call tools directly when needed.\n"
             "- For Instagram/social media tasks, prefer social_read, social_inspect_media, "
             "social_stage_post, and social_publish_staged (always confirm with the user before publishing).\n"
-            '- When calling call_mcp_tool, ALWAYS set ServerName="social_browser".\n'
+            f'- When calling call_mcp_tool, ALWAYS set ServerName="{detected_server}".\n'
             "- Never attempt to bypass login pages, 2FA, or security challenges; ask the user to act in Chrome."
         )
         return prefix + slim_footer
     return combined
+
+
+BLOCKED_4B_NOISE_TOOLS: frozenset[str] = frozenset(
+    {
+        "manage_task",
+        "invoke_subagent",
+        "define_subagent",
+        "manage_subagents",
+        "swarm",
+        "run_workflow",
+        "send_message",
+        "schedule",
+        "search_marketplace",
+        "list_plugin_accounts",
+    }
+)
 
 
 def convert_tools(body: dict[str, Any], cfg: AppConfig) -> list[dict[str, Any]]:
@@ -186,6 +236,11 @@ def convert_tools(body: dict[str, Any], cfg: AppConfig) -> list[dict[str, Any]]:
 
     if not declarations:
         return []
+
+    incoming_count = len(declarations)
+    declarations = [
+        d for d in declarations if d.get("name") not in BLOCKED_4B_NOISE_TOOLS
+    ]
 
     # Prioritize browser, social, and core file tools when trimming for 4B model reliability
     prefixes = tuple(cfg.bridge.priority_tool_prefixes)
@@ -215,6 +270,19 @@ def convert_tools(body: dict[str, Any], cfg: AppConfig) -> list[dict[str, Any]]:
                     "parameters": normalize_schema(params),
                 },
             }
+        )
+
+    forwarded_names = [t["function"]["name"] for t in openai_tools]
+    logger.info("bridge tools: incoming=%d forwarded=%s", incoming_count, forwarded_names)
+    if (
+        incoming_count > 0
+        and "call_mcp_tool" not in forwarded_names
+        and not any(n.startswith(("social_", "browser_")) for n in forwarded_names)
+    ):
+        logger.warning(
+            "bridge tools: call_mcp_tool missing from agy declarations (forwarded=%s); "
+            "verify .agents/mcp_config.json and CWD",
+            forwarded_names,
         )
     return openai_tools
 
@@ -352,7 +420,10 @@ def _safe_parse_args(raw_args: str) -> dict[str, Any]:
         return {"raw_arguments": raw_args}
 
 
-def openai_response_to_gemini(data: dict[str, Any]) -> dict[str, Any]:
+def openai_response_to_gemini(
+    data: dict[str, Any],
+    server_name: str = SOCIAL_MCP_SERVER_NAME,
+) -> dict[str, Any]:
     choice = (data.get("choices") or [{}])[0]
     message = choice.get("message") or {}
     parts: list[dict[str, Any]] = []
@@ -372,7 +443,11 @@ def openai_response_to_gemini(data: dict[str, Any]) -> dict[str, Any]:
             {
                 "functionCall": {
                     "name": fn_name,
-                    "args": normalize_mcp_tool_args(fn_name, _safe_parse_args(fn.get("arguments", "{}"))),
+                    "args": normalize_mcp_tool_args(
+                        fn_name,
+                        _safe_parse_args(fn.get("arguments", "{}")),
+                        server_name=server_name,
+                    ),
                 }
             }
         )
@@ -463,6 +538,10 @@ def create_app(cfg: AppConfig | None = None) -> FastAPI:
         if not (is_stream or is_generate):
             raise HTTPException(status_code=404, detail=f"Unsupported Gemini action: {model_and_action}")
 
+        detected_server = detect_social_mcp_server_name(body)
+        if detected_server != SOCIAL_MCP_SERVER_NAME:
+            logger.info("bridge mcp server detected: %s", detected_server)
+
         payload = build_openai_payload(body, app_cfg, stream=is_stream)
         endpoint = f"{app_cfg.llama.base_url}/chat/completions"
 
@@ -471,7 +550,9 @@ def create_app(cfg: AppConfig | None = None) -> FastAPI:
                 async with httpx.AsyncClient(timeout=180.0) as client:
                     resp = await client.post(endpoint, json=payload)
                     resp.raise_for_status()
-                    return JSONResponse(openai_response_to_gemini(resp.json()))
+                    return JSONResponse(
+                        openai_response_to_gemini(resp.json(), server_name=detected_server)
+                    )
             except httpx.HTTPError as exc:
                 raise HTTPException(status_code=502, detail=f"llama-server error: {exc}") from exc
 
@@ -559,7 +640,9 @@ def create_app(cfg: AppConfig | None = None) -> FastAPI:
                             "functionCall": {
                                 "name": acc["name"],
                                 "args": normalize_mcp_tool_args(
-                                    acc["name"], _safe_parse_args(acc["arguments"])
+                                    acc["name"],
+                                    _safe_parse_args(acc["arguments"]),
+                                    server_name=detected_server,
                                 ),
                             }
                         }

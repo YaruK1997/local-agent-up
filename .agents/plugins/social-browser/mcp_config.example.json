@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "social_browser": {
+      "command": "<REPO_ROOT>/.venv/bin/python",
+      "args": [
+        "-m",
+        "src.mcp_social_server"
+      ],
+      "cwd": "<REPO_ROOT>",
+      "env": {
+        "LOCAL_AGENT_CONFIG": "<REPO_ROOT>/config/settings.yaml"
+      }
+    }
+  }
+}
