@@ -38,6 +38,7 @@ from src.social.draft_builder import (
     _validate_meta_mapping,
     build_batch_draft,
     load_batch_meta,
+    load_saved_draft_overrides,
     save_draft_bundle,
 )
 from src.social.inbox_discovery import discover_inbox_batches
@@ -692,6 +693,7 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         warnings: list[str] = list(discovered.get("max_depth_exceeded_warnings") or [])
+        drafts_dir = app_cfg.scheduler.resolved_queue_file().parent / "drafts"
         enriched_batches: list[dict[str, Any]] = []
         for batch in discovered.get("batches") or []:
             batch_id = str(batch.get("batch_id") or "")
@@ -709,6 +711,19 @@ def create_app(
             except GuardError as exc:
                 warnings.append(f"batch_meta error for {batch_id}: {exc}")
 
+            saved_overrides = load_saved_draft_overrides(
+                batch_id,
+                drafts_dir,
+                templates_dir=templates_dir,
+                timezone_name=tz,
+            )
+            effective_meta = {**meta, **saved_overrides}
+            if "schedule_at" in saved_overrides:
+                effective_meta.pop("schedule_start", None)
+                effective_meta.pop("schedule_interval_hours", None)
+            elif "schedule_start" in saved_overrides or "schedule_interval_hours" in saved_overrides:
+                effective_meta.pop("schedule_at", None)
+
             rel_media = list(batch.get("media_paths") or [])
             abs_media = [str((inbox_dir / rel).resolve()) for rel in rel_media]
             try:
@@ -716,7 +731,7 @@ def create_app(
                     batch=batch,
                     media_paths=abs_media,
                     batch_id=batch_id,
-                    batch_meta=meta,
+                    batch_meta=effective_meta,
                     known_handles_path=known_handles_path,
                     calendar_path=calendar_path,
                     templates_dir=templates_dir,
@@ -842,7 +857,28 @@ def create_app(
             if target == "batch_meta":
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-        merged_meta = dict(existing_meta)
+        if target == "draft":
+            saved_overrides = load_saved_draft_overrides(
+                clean_batch_id,
+                drafts_dir,
+                templates_dir=templates_dir,
+                timezone_name=tz,
+            )
+            base_meta = {**existing_meta, **saved_overrides}
+            if "schedule_at" in validated_patch:
+                base_meta.pop("schedule_start", None)
+                base_meta.pop("schedule_interval_hours", None)
+            elif "schedule_start" in validated_patch or "schedule_interval_hours" in validated_patch:
+                base_meta.pop("schedule_at", None)
+            elif "schedule_at" in saved_overrides:
+                base_meta.pop("schedule_start", None)
+                base_meta.pop("schedule_interval_hours", None)
+            elif "schedule_start" in saved_overrides or "schedule_interval_hours" in saved_overrides:
+                base_meta.pop("schedule_at", None)
+        else:
+            base_meta = existing_meta
+
+        merged_meta = dict(base_meta)
         merged_meta.update(validated_patch)
         try:
             _assert_schedule_pair_and_date(merged_meta, source="merged meta update")
@@ -885,7 +921,7 @@ def create_app(
                 batch={"batch_id": clean_batch_id, "media_paths": rel_media},
                 media_paths=abs_media if abs_media else [],
                 batch_id=clean_batch_id,
-                batch_meta=existing_meta,
+                batch_meta=base_meta,
                 explicit_overrides=validated_patch,
                 known_handles_path=known_handles_path,
                 calendar_path=calendar_path,

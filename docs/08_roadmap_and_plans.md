@@ -11,6 +11,7 @@
 | **`v0.10.0`** | **選配官方 `chrome-devtools-mcp` 開發／除錯伴生掛載（共掛 `127.0.0.1:9222`）** | `ROADMAP` | 僅於開發／IG 改版排錯／Web UI（`:8095`）前端除錯按需啟用（`--browserUrl=http://127.0.0.1:9222 --no-usage-statistics --no-performance-crux`，選配 `--slim`）；**絕不取代 `social_browser` 或灌入 Gemma 4 E4B 預設 10 工具預算** |
 | **`v0.9.0`** | **互動式 Coser 與作品標籤記憶庫（`known_handles.local.yaml` ＋ `hashtag_presets.local.yaml`）** | `ROADMAP` | 審閱 Web UI（`:8095`）一鍵記憶 `coser_handle`/別名與作品標籤組（`flock`+`0600`+`.gitignore`），離線草稿自動命中帶出建議值（維持 `needs_confirm=true`、零雲端同步、維持 `10 <= 10` MCP 工具） |
 | **`v0.8.0`** | **Gemma 4 E4B 視覺輔助選圖、首圖排序與角色／作品 `extra_hashtags` 建議** | `ROADMAP` | 本機視覺模型唯讀分析 `./media_inbox/` 圖片，於草稿輸出建議首圖排序與候選 `extra_hashtags`（不直接覆寫、須人工確認） |
+| **`v0.7.1`** | **Hotfix：`coser_handle` 頂層參數補齊、`.runtime/drafts/` 雙向同步、`@handle` 正規化與 4B Bridge 防呆** | **`COMPLETED`** | 修復 `social_stage_post(dry_run=True)` 缺頂層 `coser_handle`、草稿與預覽／Web UI 單向斷鏈、`gemini_bridge` 未正規化 `template_vars` JSON 字串與前導 `@` 之問題（維持 `10` 工具 / 描述 `<= 320` 字；`pytest` 5 檔共 `141 passed in 3.26s`，Exit `0`） |
 | **`v0.7.0`** | **本機輕量審閱 Web UI（`127.0.0.1:8095`）暨 SHA-256 防重發歷史帳本** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（最終 commit/push 依規範暫緩待人類檢閱；SHA-256 只讀集合指紋、`flock`+`0600` `.runtime/publish_history.json`、FastAPI `:8095` + `0600` `ui.token` + `401/403` CSRF + `MediaGuard` GPS 脫敏縮圖 + 兩階段 `confirm_token`、維持 `10` 工具 / 最大描述 `195` 字、Stage 3B 覆蓋率 `90.66%` / Exit `0`、Stage 4 Exit `0`、Stage 5 實測 3x `/health 200` + 原檔 SHA-256 零異動） |
 | **`v0.6.3`** | **維運穩定度強化：Chrome 孤兒 PID 自癒、IG UI Selector 健康巡檢與 2027 場次日曆** | `ROADMAP` | 自動同步／清理脫鉤的專用 `chrome-profile` 孤兒 PID（解決 `chrome.pid` 遺失誤判 `STOPPED`）、唯讀巡檢 EN/ZH-TW/JA 側欄與 Modal selector 漂移告警、補齊 2027 台灣場次日曆（FF/CWT/PF/CCF） |
 | **`v0.6.2`** | **IG 日文新版側欄相容修復（`svg[aria-label="投稿"]`）、離線貼文草稿自動生成（`draft`）與多批次預覽** | **`COMPLETED`** | 已於 `auto/dev` 通過 Stage 1~5 並建立 `CP-0` ~ `CP-5`（最終 commit/push 依規範暫緩待人類檢閱；修復 JA 側欄 `svg[aria-label="投稿"]`、`お知らせをオンにする` 通知彈窗與 `/explore/` 搜尋覆蓋層；新增 `draft_builder.py` / 雙層 `batch_meta.yaml` / `dry_run=True` `0600` 落盤、維持 `10` 工具 / 最大描述 `191` 字；Stage 3B/4 Exit `0`、實機 `session: authenticated` 與 `inbox_search:乙醚: no_results` 通過） |
@@ -27,6 +28,33 @@
    專案自包含+ServerName  JA側欄+離線草稿     PID自癒+巡檢+2027    Web UI(:8095)+防重發  Gemma4視覺選圖/標籤  Coser/標籤記憶庫   DevTools除錯伴生
    排程/9工具   範本/EXIF     容器化(封存)         原生Metal    EXIF MCP+自動標記      取消全域安裝+專案自包含+權限白名單
 ```
+
+---
+
+## `[v0.7.1]` Hotfix：`coser_handle` 頂層參數補齊、`.runtime/drafts/` 雙向同步與 4B Bridge 防呆
+
+> **根因摘要**：`social_stage_post(dry_run=True)` 原本缺乏頂層 `coser_handle` 參數（需巢狀於 `template_vars`），且 `social_stage_post(dry_run=True)`、`social_inspect_media` 與 Web UI `GET /api/batches` 皆只讀 `batch_meta.yaml` 而未回讀 `.runtime/drafts/<slug>.json`，導致二次部分更新或重整時 `coser_handle` 被洗回 `null`、標題預覽殘留 `@<TODO_COSER_HANDLE>`。
+
+```text
+  [修復後 4 層優先序（高 ➔ 低）]
+    1. explicit_overrides (本次呼叫頂層 coser_handle / template_vars / 其他顯式參數)
+    2. saved_draft        (.runtime/drafts/<slug>.json 已存草稿欄位；拒絕 symlink 與路徑逃逸)
+    3. batch_meta.yaml    (雙層靜態設定)
+    4. EXIF / 場次日曆 / 預設值
+```
+
+- **修補範圍**：
+  - `src/social/draft_builder.py`：新增唯讀 `load_saved_draft_overrides(batch_id, drafts_dir, ...)`，僅擷取 `explicit` / `saved_draft` 欄位（以及非空 `coser_handle`、`extra_hashtags`），維持 `_validate_handle` 對 `batch_meta.yaml` 與 Web UI `PUT /meta` 的嚴格 `@` 拒絕驗證不變。
+  - `src/mcp_social_server.py`：`social_stage_post` 補齊頂層選填 `coser_handle`、支援 JSON 字串 `template_vars` 與入口前導 `@` 正規化（衝突時拋出 `GuardError`）；`social_stage_post(dry_run=True)` 與 `social_inspect_media(include_draft_preview=True)`（單檔／批次）全面合併 `load_saved_draft_overrides`，嚴守 **`10 <= 10` MCP 工具**與 docstring **`<= 320` 字**。
+  - `src/ui/app.py`：`GET /api/batches` 與 `PUT /api/batches/{batch_id}/meta`（`target="draft"`）同步回讀 `.runtime/drafts/<slug>.json`（寫入 `batch_meta.yaml` 時仍僅合併既有 `batch_meta.yaml`）。
+  - `src/gemini_bridge.py`：`normalize_mcp_tool_args` 針對 `social_stage_post` 自動將 JSON 字串 `template_vars` 轉 dict、去除 `coser_handle` 前導 `@` 並鏡像補進 `template_vars["coser_handle"]`。
+  - `templates/prompts/02_task_ig_workflow.md`：Task A 補齊 `coser_handle` 輸入欄位與 `dry_run: true` JSON 範例。
+- **驗證清單（`tests/test_v071_coser_handle_sync_hotfix.py`）**：
+  - 頂層 `coser_handle` 與 `@coser_handle` 正常渲染並清除 `@<TODO_COSER_HANDLE>`。
+  - 兩階段部分更新（先填 `coser_handle`，再補 `schedule_at`）不遺失 `coser_handle`。
+  - `social_inspect_media(include_draft_preview=True)` 與 Web UI `GET /api/batches` 回讀 `.runtime/drafts/` 一致。
+  - `gemini_bridge.normalize_mcp_tool_args` 解析 JSON 字串 `template_vars`、去除前導 `@` 並同步至 `template_vars`。
+  - symlink 草稿 JSON 安全忽略、MCP 工具數維持 `10 <= 10` 且描述 `<= 320` 字。
 
 ---
 

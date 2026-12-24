@@ -33,6 +33,7 @@ from src.social.draft_builder import (
     build_batch_draft,
     compute_staggered_schedule,
     load_batch_meta,
+    load_saved_draft_overrides,
     save_draft_bundle,
 )
 from src.social.exif_reader import inspect_image_exif
@@ -175,6 +176,51 @@ _DRY_RUN_TEMPLATE_VAR_KEYS: frozenset[str] = frozenset(
         "photo_tag_handle",
     }
 )
+
+
+def _normalize_explicit_handle(raw: str | None) -> str | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        raise GuardError("coser_handle must be a string.")
+    cleaned = raw.strip().lstrip("@").strip()
+    return cleaned if cleaned else None
+
+
+def _parse_template_vars_input(raw: dict[str, Any] | str | None) -> dict[str, Any] | None:
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise GuardError(f"template_vars JSON string is invalid: {exc}") from exc
+        if not isinstance(parsed, dict):
+            raise GuardError("template_vars must be a dictionary.")
+        return dict(parsed)
+    if not isinstance(raw, dict):
+        raise GuardError("template_vars must be a dictionary.")
+    return dict(raw)
+
+
+def _merge_saved_draft_meta(
+    batch_meta: dict[str, Any],
+    saved_overrides: dict[str, Any],
+    explicit_overrides: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    merged = {**batch_meta, **saved_overrides}
+    exp = explicit_overrides or {}
+    if "schedule_at" in exp:
+        merged.pop("schedule_start", None)
+        merged.pop("schedule_interval_hours", None)
+    elif "schedule_start" in exp or "schedule_interval_hours" in exp:
+        merged.pop("schedule_at", None)
+    elif "schedule_at" in saved_overrides:
+        merged.pop("schedule_start", None)
+        merged.pop("schedule_interval_hours", None)
+    elif "schedule_start" in saved_overrides or "schedule_interval_hours" in saved_overrides:
+        merged.pop("schedule_at", None)
+    return merged
 
 
 async def _run_optional_ig_search_for_drafts(
@@ -370,6 +416,7 @@ async def social_inspect_media(
                 if is_already_posted and not include_already_posted:
                     reply["already_posted_skipped"] = 1
                 if include_draft_preview:
+                    drafts_dir = cfg.scheduler.resolved_queue_file().parent / "drafts"
                     subdir, grandchild = _derive_meta_dirs(target, inbox_dir)
                     batch_meta = load_batch_meta(
                         subdir,
@@ -382,6 +429,15 @@ async def social_inspect_media(
                         f"{subdir}/{grandchild}"
                         if (subdir and grandchild)
                         else (subdir or target.stem)
+                    )
+                    saved_overrides = load_saved_draft_overrides(
+                        derived_id,
+                        drafts_dir,
+                        templates_dir=templates_dir,
+                        timezone_name=tz,
+                    )
+                    effective_meta = _merge_saved_draft_meta(
+                        batch_meta, saved_overrides, explicit_overrides
                     )
                     query_meta = (
                         extract_coser_query(subdir)
@@ -402,7 +458,7 @@ async def social_inspect_media(
                     }
                     draft = build_batch_draft(
                         batch=pseudo_batch,
-                        batch_meta=batch_meta,
+                        batch_meta=effective_meta,
                         explicit_overrides=explicit_overrides or None,
                         known_handles_path=known_handles_path,
                         calendar_path=calendar_path,
@@ -440,6 +496,7 @@ async def social_inspect_media(
         if skipped_already_posted:
             batch_data["already_posted_skipped"] = len(skipped_already_posted)
         if include_draft_preview:
+            drafts_dir = cfg.scheduler.resolved_queue_file().parent / "drafts"
             batches: list[dict[str, Any]] = list(batch_data.get("batches") or [])
             metas: list[dict[str, Any]] = []
             stagger_groups: dict[tuple[str, str], dict[str, float]] = {}
@@ -463,16 +520,25 @@ async def social_inspect_media(
                     templates_dir=templates_dir,
                     timezone_name=tz,
                 )
-                metas.append(meta)
+                saved_overrides = load_saved_draft_overrides(
+                    str(batch.get("batch_id") or ""),
+                    drafts_dir,
+                    templates_dir=templates_dir,
+                    timezone_name=tz,
+                )
+                effective_meta = _merge_saved_draft_meta(
+                    meta, saved_overrides, explicit_overrides
+                )
+                metas.append(effective_meta)
                 eff_start = (
                     schedule_start
                     if schedule_start is not None
-                    else meta.get("schedule_start")
+                    else effective_meta.get("schedule_start")
                 )
                 eff_interval = (
                     schedule_interval_hours
                     if schedule_interval_hours is not None
-                    else meta.get("schedule_interval_hours")
+                    else effective_meta.get("schedule_interval_hours")
                 )
                 if eff_start is not None and eff_interval is not None:
                     group_key = (str(subdir_name or ""), str(eff_start))
@@ -643,6 +709,7 @@ async def social_stage_post(
     schedule_mode: str | None = None,
     template_id: str | None = None,
     template_vars: dict[str, Any] | None = None,
+    coser_handle: str | None = None,
     collaborator: str | None = None,
     verify_before_stage: bool = True,
     photo_tag_handles: list[str] | None = None,
@@ -651,7 +718,7 @@ async def social_stage_post(
     dry_run: bool = False,
     force_redraft: bool = False,
 ) -> str:
-    """Stage a post (or template_id) from media_inbox/ with tags, @mentions, collab, photo_tag_handles, verify, schedule_at, force_redraft, or dry_run=True (offline 0600 draft, no token)."""
+    """Stage a post (or template_id) from media_inbox/ with coser_handle, tags, @mentions, collab, photo_tag_handles, verify, schedule_at, force_redraft, or dry_run=True (offline 0600 draft, no token)."""
     if dry_run:
         try:
             if not media_paths:
@@ -720,12 +787,11 @@ async def social_stage_post(
                 )
 
             explicit_overrides: dict[str, Any] = {}
-            if template_vars is not None:
-                if not isinstance(template_vars, dict):
-                    raise GuardError("template_vars must be a dictionary.")
+            parsed_template_vars = _parse_template_vars_input(template_vars)
+            if parsed_template_vars is not None:
                 unknown_vars = sorted(
                     str(k)
-                    for k in template_vars
+                    for k in parsed_template_vars
                     if not isinstance(k, str) or k not in _DRY_RUN_TEMPLATE_VAR_KEYS
                 )
                 if unknown_vars:
@@ -733,8 +799,28 @@ async def social_stage_post(
                         f"Unknown template_vars keys in dry_run: {unknown_vars}"
                     )
                 for key in _DRY_RUN_TEMPLATE_VAR_KEYS:
-                    if key in template_vars:
-                        explicit_overrides[key] = template_vars[key]
+                    if key in parsed_template_vars:
+                        explicit_overrides[key] = parsed_template_vars[key]
+
+            if "coser_handle" in explicit_overrides and explicit_overrides["coser_handle"] is not None:
+                norm_tv_coser = _normalize_explicit_handle(explicit_overrides["coser_handle"])
+                if norm_tv_coser is None:
+                    explicit_overrides.pop("coser_handle", None)
+                else:
+                    explicit_overrides["coser_handle"] = norm_tv_coser
+
+            norm_top_coser = _normalize_explicit_handle(coser_handle)
+            if norm_top_coser is not None:
+                existing_tv_coser = explicit_overrides.get("coser_handle")
+                if (
+                    existing_tv_coser is not None
+                    and str(existing_tv_coser).lower() != norm_top_coser.lower()
+                ):
+                    raise GuardError(
+                        f"Conflicting coser_handle values: top-level {norm_top_coser!r} "
+                        f"vs template_vars {existing_tv_coser!r}."
+                    )
+                explicit_overrides["coser_handle"] = norm_top_coser
 
             if template_id is not None:
                 explicit_overrides["template_id"] = template_id
@@ -795,6 +881,16 @@ async def social_stage_post(
             eff_batch_id = (
                 batch_id if (batch_id is not None and batch_id != "") else derived_batch_id
             )
+            drafts_dir = cfg.scheduler.resolved_queue_file().parent / "drafts"
+            saved_overrides = load_saved_draft_overrides(
+                eff_batch_id,
+                drafts_dir,
+                templates_dir=templates_dir,
+                timezone_name=tz,
+            )
+            effective_meta = _merge_saved_draft_meta(
+                batch_meta, saved_overrides, explicit_overrides
+            )
             query_meta = (
                 extract_coser_query(subdir) if subdir else {"coser_search_query": ""}
             )
@@ -813,7 +909,7 @@ async def social_stage_post(
                 batch=batch_ctx,
                 media_paths=resolved_media_paths,
                 batch_id=eff_batch_id,
-                batch_meta=batch_meta,
+                batch_meta=effective_meta,
                 explicit_overrides=explicit_overrides or None,
                 known_handles_path=known_handles_path,
                 calendar_path=calendar_path,
@@ -850,7 +946,6 @@ async def social_stage_post(
                     }
                 )
 
-            drafts_dir = cfg.scheduler.resolved_queue_file().parent / "drafts"
             saved = save_draft_bundle(draft, drafts_dir)
             return _json_reply(
                 {
@@ -884,9 +979,31 @@ async def social_stage_post(
         eff_hashtag_placement = hashtag_placement if hashtag_placement is not None else "block"
 
         if template_id is not None:
+            eff_template_vars = _parse_template_vars_input(template_vars) or {}
+            if (
+                "coser_handle" in eff_template_vars
+                and eff_template_vars["coser_handle"] is not None
+            ):
+                norm_tv_coser = _normalize_explicit_handle(eff_template_vars["coser_handle"])
+                if norm_tv_coser is not None:
+                    eff_template_vars["coser_handle"] = norm_tv_coser
+                else:
+                    eff_template_vars.pop("coser_handle", None)
+            norm_top_coser = _normalize_explicit_handle(coser_handle)
+            if norm_top_coser is not None:
+                existing_tv_coser = eff_template_vars.get("coser_handle")
+                if (
+                    existing_tv_coser is not None
+                    and str(existing_tv_coser).lower() != norm_top_coser.lower()
+                ):
+                    raise GuardError(
+                        f"Conflicting coser_handle values: top-level {norm_top_coser!r} "
+                        f"vs template_vars {existing_tv_coser!r}."
+                    )
+                eff_template_vars["coser_handle"] = norm_top_coser
             rendered = render_template(
                 template_id=template_id,
-                template_vars=template_vars,
+                template_vars=eff_template_vars,
                 templates_dir=cfg.verification.resolved_templates_dir(),
                 extra_hashtags=hashtags,
             )

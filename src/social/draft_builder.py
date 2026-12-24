@@ -915,3 +915,103 @@ def save_draft_bundle(
         "json_path": str(json_path),
         "md_path": str(md_path),
     }
+
+
+_SAVED_DRAFT_TOP_LEVEL_KEYS = (
+    "coser_handle",
+    "template_id",
+    "extra_hashtags",
+    "schedule_mode",
+    "schedule_at",
+    "schedule_start",
+    "schedule_interval_hours",
+)
+_SAVED_DRAFT_NESTED_KEYS = (
+    "year",
+    "month_abbr",
+    "day",
+    "event_code",
+    "day_num",
+    "collaborator",
+    "photo_tag_handle",
+    "photo_tag_scope",
+    "aspect_ratio",
+)
+
+
+def load_saved_draft_overrides(
+    batch_id: str,
+    drafts_dir: Path | str,
+    *,
+    templates_dir: Path | str | None = None,
+    timezone_name: str = DEFAULT_TIMEZONE,
+) -> dict[str, Any]:
+    """Load user-supplied override fields from a saved `<slug>.json` draft safely.
+
+    Only copies explicit/saved_draft fields (plus non-empty `coser_handle` and
+    `extra_hashtags`) so auto-derived exif/calendar/default values are never frozen.
+    """
+    if not isinstance(batch_id, str) or not batch_id.strip():
+        return {}
+    try:
+        slug = build_draft_slug(batch_id)
+    except GuardError:
+        return {}
+
+    base_dir = Path(drafts_dir).expanduser()
+    if not base_dir.exists() or not base_dir.is_dir():
+        return {}
+    root = base_dir.resolve()
+    json_path = root / f"{slug}.json"
+    try:
+        _assert_path_inside(json_path, root, "draft json")
+    except GuardError:
+        return {}
+    if json_path.is_symlink() or not json_path.exists() or not json_path.is_file():
+        return {}
+    try:
+        resolved = json_path.resolve(strict=True)
+        resolved.relative_to(root)
+        if not resolved.is_file():
+            return {}
+        data = json.loads(resolved.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError, json.JSONDecodeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+
+    field_sources = data.get("field_sources") if isinstance(data.get("field_sources"), dict) else {}
+    fields_map = data.get("fields") if isinstance(data.get("fields"), dict) else {}
+    extracted: dict[str, Any] = {}
+
+    def _maybe_take(key: str, val: Any) -> None:
+        if val is None:
+            return
+        src = field_sources.get(key)
+        if src in ("explicit", "saved_draft"):
+            extracted[key] = val
+        elif key == "coser_handle" and isinstance(val, str) and val.strip() != "":
+            extracted[key] = val
+        elif key == "extra_hashtags" and isinstance(val, list) and len(val) > 0:
+            extracted[key] = val
+
+    for key in _SAVED_DRAFT_TOP_LEVEL_KEYS:
+        if key in data:
+            _maybe_take(key, data[key])
+    for key in _SAVED_DRAFT_NESTED_KEYS:
+        if key in fields_map:
+            _maybe_take(key, fields_map[key])
+
+    if not extracted:
+        return {}
+
+    tpl_dir = templates_dir if templates_dir is not None else DEFAULT_TEMPLATES_DIR
+    try:
+        return _validate_meta_mapping(
+            extracted,
+            source="saved_draft",
+            templates_dir=tpl_dir,
+            timezone_name=timezone_name,
+        )
+    except GuardError:
+        return {}

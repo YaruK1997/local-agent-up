@@ -59,15 +59,62 @@ KNOWN_SOCIAL_MCP_TOOLS: frozenset[str] = frozenset(
 
 
 def normalize_mcp_tool_args(fn_name: str, args: Any) -> Any:
-    """Force canonical ServerName for known social_browser tools in call_mcp_tool."""
+    """Force canonical ServerName and normalize 4B social_stage_post arguments in call_mcp_tool."""
     if fn_name != "call_mcp_tool" or not isinstance(args, dict):
         return args
     tool_name = args.get("ToolName")
     if not isinstance(tool_name, str) or tool_name not in KNOWN_SOCIAL_MCP_TOOLS:
         return args
-    if args.get("ServerName") != SOCIAL_MCP_SERVER_NAME:
-        return {**args, "ServerName": SOCIAL_MCP_SERVER_NAME}
-    return args
+
+    out_args = dict(args)
+    if out_args.get("ServerName") != SOCIAL_MCP_SERVER_NAME:
+        out_args["ServerName"] = SOCIAL_MCP_SERVER_NAME
+
+    if tool_name == "social_stage_post" and isinstance(out_args.get("Arguments"), dict):
+        tool_args = dict(out_args["Arguments"])
+        changed = False
+
+        raw_tv = tool_args.get("template_vars")
+        if isinstance(raw_tv, str):
+            try:
+                parsed_tv = json.loads(raw_tv)
+                if isinstance(parsed_tv, dict):
+                    tool_args["template_vars"] = parsed_tv
+                    changed = True
+            except json.JSONDecodeError:
+                pass
+
+        raw_coser = tool_args.get("coser_handle")
+        norm_coser: str | None = None
+        if isinstance(raw_coser, str) and raw_coser.strip():
+            norm_coser = raw_coser.strip().lstrip("@").strip()
+            if norm_coser != raw_coser:
+                tool_args["coser_handle"] = norm_coser
+                changed = True
+
+        tv = tool_args.get("template_vars")
+        if isinstance(tv, dict):
+            tv_copy = dict(tv)
+            tv_changed = False
+            if isinstance(tv_copy.get("coser_handle"), str):
+                cleaned_tv = tv_copy["coser_handle"].strip().lstrip("@").strip()
+                if cleaned_tv != tv_copy["coser_handle"]:
+                    tv_copy["coser_handle"] = cleaned_tv
+                    tv_changed = True
+            if norm_coser and not tv_copy.get("coser_handle"):
+                tv_copy["coser_handle"] = norm_coser
+                tv_changed = True
+            if tv_changed:
+                tool_args["template_vars"] = tv_copy
+                changed = True
+        elif norm_coser and tv is None:
+            tool_args["template_vars"] = {"coser_handle": norm_coser}
+            changed = True
+
+        if changed:
+            out_args["Arguments"] = tool_args
+
+    return out_args
 
 
 def normalize_schema(schema: Any) -> Any:
